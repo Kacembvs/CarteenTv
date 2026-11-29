@@ -17,6 +17,9 @@ final class PlayerModel: ObservableObject {
     @Published var rate: Float
     @Published var sleepLeft: Int?          // secondes restantes (nil = désactivée)
     @Published var sleepAtEnd = false       // « à la fin de l'épisode »
+    @Published var nextCountdown: Int?      // secondes avant l'épisode suivant (carte « Épisode suivant »)
+    @Published var nextCancelled = false
+    @Published var introSkipped = false     // le bouton « Passer le générique » disparaît une fois utilisé
 
     // Pistes détectées dans le flux (rien n'est affiché si le flux n'en propose qu'une)
     @Published var audioOptions: [AVMediaSelectionOption] = []
@@ -96,6 +99,7 @@ final class PlayerModel: ObservableObject {
                 guard let self = self else { return }
                 self.pos = t.seconds.isFinite ? t.seconds : 0
                 if let d = self.player.currentItem?.duration.seconds, d.isFinite, d > 0 { self.dur = d }
+                self.updateNextCard()
                 if self.dur > 0, self.pos - self.lastSaved >= 5 || self.pos < self.lastSaved {
                     self.lastSaved = self.pos
                     Library.shared.update(self.item, pos: self.pos, dur: self.dur)
@@ -114,6 +118,7 @@ final class PlayerModel: ObservableObject {
                 Library.shared.markWatched(self.item.key)
                 Library.shared.addWatchTime(self.watchedSeconds)
                 if self.sleepAtEnd { self.sleepAtEnd = false; return }   // minuterie « fin de l'épisode » : on s'arrête là
+                if self.nextCancelled { return }                          // carte « Épisode suivant » annulée : on reste là
                 Playback.shared.playNext()
             }
         }
@@ -133,6 +138,22 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    /// Carte « Épisode suivant » : visible pendant les N dernières secondes (réglage), s'il existe un épisode suivant
+    private func updateNextCard() {
+        let lead = UserDefaults.standard.object(forKey: "nextLead") as? Int ?? 20
+        let auto = UserDefaults.standard.object(forKey: "autonext") as? Bool ?? true
+        let q = Playback.shared.queue
+        guard lead > 0, auto, !nextCancelled, dur > 120,
+              let i = q.firstIndex(where: { $0.id == item.key }), i + 1 < q.count else {
+            if nextCountdown != nil { nextCountdown = nil }
+            return
+        }
+        let remaining = dur - pos
+        let n: Int? = (remaining > 0 && remaining <= Double(lead)) ? Int(remaining.rounded(.up)) : nil
+        if n != nextCountdown { nextCountdown = n }
+    }
+    func cancelNext() { nextCancelled = true; nextCountdown = nil }
+
     /// Temps réellement regardé pendant cette lecture (statistiques)
     private var startPos: Double { Library.shared.progress(item.key)?.pos ?? 0 }
     var watchedSeconds: Double { max(0, pos - min(startPos, pos)) }
@@ -141,8 +162,8 @@ final class PlayerModel: ObservableObject {
     func toggle() { playing ? player.pause() : player.play() }
     func seek(to t: Double) { player.seek(to: CMTime(seconds: max(0, min(t, dur > 0 ? dur : t)), preferredTimescale: 600)) }
     func skip(_ d: Double) { seek(to: pos + d) }
-    func skipIntro() { skip(Self.introSkip) }
-    var canSkipIntro: Bool { pos < 240 && dur > 600 }
+    func skipIntro() { introSkipped = true; skip(Self.introSkip) }
+    var canSkipIntro: Bool { !introSkipped && pos < 240 && dur > 600 }
 
     func setRate(_ r: Float) {
         rate = r
@@ -252,6 +273,7 @@ struct PlayerCover: View {
             if locked && showUI {
                 VStack { HStack { Spacer(); roundButton("lock.fill") { locked = false; wake() } }.padding(); Spacer() }
             }
+            if let n = m.nextCountdown, let i = index, i + 1 < queue.count, !locked { nextCard(n, queue[i + 1]) }
             if showList { episodePanel.transition(.move(edge: .trailing)) }
         }
         .statusBarHidden(true)
@@ -474,6 +496,42 @@ struct PlayerCover: View {
     private var sleepLabel: String {
         if let l = m.sleepLeft { return "\(l / 60):" + String(format: "%02d", l % 60) }
         return m.sleepAtEnd ? "Fin d'épisode" : "Sommeil"
+    }
+
+    private func nextCard(_ n: Int, _ ep: Episode) -> some View {
+        VStack { Spacer(); HStack { Spacer()
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().stroke(Color.white.opacity(0.25), lineWidth: 4)
+                        Circle().trim(from: 0, to: CGFloat(n) / CGFloat(max(UserDefaults.standard.object(forKey: "nextLead") as? Int ?? 20, 1)))
+                            .stroke(theme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+                        Text("\(n)").font(.headline.monospacedDigit())
+                    }
+                    .frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Épisode suivant").font(.caption).foregroundStyle(.white.opacity(0.7))
+                        Text(ep.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button { Playback.shared.jump(to: ep) } label: {
+                        Label("Lire maintenant", systemImage: "play.fill").font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(theme.accent, in: Capsule()).foregroundStyle(theme.onAccent)
+                    }
+                    Button { m.cancelNext() } label: {
+                        Text("Annuler").font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Color.white.opacity(0.18), in: Capsule())
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(14)
+            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.trailing, 16).padding(.bottom, showUI ? 110 : 24)
+        } }
     }
 
     // MARK: Liste d'épisodes (panneau latéral, avec recherche)

@@ -86,7 +86,7 @@ struct CardList: View {
 
     var body: some View {
         LazyVStack(spacing: 0) {
-            ForEach(cards) { c in
+            ForEach(cards.uniqued()) { c in
                 NavigationLink(value: c) {
                     HStack(spacing: 12) {
                         AsyncImage(url: URL(string: c.poster ?? "")) { phase in
@@ -160,5 +160,131 @@ struct SkeletonGrid: View {
         .padding(.horizontal)
         .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
         .onAppear { pulse = true }
+    }
+}
+
+// MARK: - La « Une » : plusieurs titres, qu'on fait défiler du doigt (points en dessous)
+
+struct FeaturedCarousel: View {
+    let cards: [Card]
+    let theme: AppTheme
+    @State private var index = 0
+    @State private var pausedUntil = Date.distantPast
+    private let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(spacing: 10) {
+            TabView(selection: $index) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { i, c in
+                    HeroBanner(card: c, theme: theme).tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: theme.fullBleedHero ? 460 : 400)
+            .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in
+                pausedUntil = Date().addingTimeInterval(14)   // l'utilisateur feuillette : le défilement automatique attend
+            })
+            if cards.count > 1 {
+                HStack(spacing: 7) {
+                    ForEach(0..<cards.count, id: \.self) { i in
+                        Capsule()
+                            .fill(i == index ? theme.accent : Color.white.opacity(0.3))
+                            .frame(width: i == index ? 20 : 7, height: 7)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: index)
+            }
+        }
+        .onReceive(timer) { _ in
+            guard cards.count > 1, Date() > pausedUntil else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % cards.count }
+        }
+        .onChange(of: cards.count) { _, n in if index >= n { index = 0 } }
+    }
+}
+
+// MARK: - Feuille de filtres (bouton à trois traits)
+
+struct FilterSheet: View {
+    @Binding var sourceRaw: String
+    @Binding var filter: CatalogFilter
+    @Binding var viewModeRaw: String
+    @Binding var sortAZ: Bool
+    let sourceCount: (Source?) -> Int
+    let typeCount: (CatalogFilter) -> Int
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
+    private var theme: AppTheme { AppTheme(rawValue: themeRaw) ?? .netflix }
+
+    private func pill(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); withAnimation(.easeInOut(duration: 0.15)) { action() } } label: {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(on ? AnyShapeStyle(theme.accent) : AnyShapeStyle(Color.white.opacity(0.1)), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(on ? theme.onAccent : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func block<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.footnote.weight(.heavy)).textCase(.uppercase).tracking(1.5).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    block("Source") {
+                        LazyVGrid(columns: cols, spacing: 10) {
+                            let opts: [Source?] = [nil] + Source.allCases.map { Optional($0) }
+                            ForEach(opts, id: \.self) { o in
+                                pill("\(o?.label ?? "Toutes") · \(sourceCount(o))", on: sourceRaw == (o?.rawValue ?? "all")) {
+                                    sourceRaw = o?.rawValue ?? "all"
+                                }
+                            }
+                        }
+                    }
+                    block("Type") {
+                        HStack(spacing: 10) {
+                            ForEach(CatalogFilter.allCases) { f in
+                                pill("\(f.rawValue) · \(typeCount(f))", on: filter == f) { filter = f }
+                            }
+                        }
+                    }
+                    block("Afficher") {
+                        LazyVGrid(columns: cols, spacing: 10) {
+                            pill("Tout", on: viewModeRaw == "all") { viewModeRaw = "all" }
+                            pill("Déjà commencés", on: viewModeRaw == "started") { viewModeRaw = "started" }
+                            pill("Pas commencés", on: viewModeRaw == "fresh") { viewModeRaw = "fresh" }
+                            pill("Dans ma liste", on: viewModeRaw == "mylist") { viewModeRaw = "mylist" }
+                        }
+                    }
+                    block("Tri") {
+                        HStack(spacing: 10) {
+                            pill("Ordre du site", on: !sortAZ) { sortAZ = false }
+                            pill("A → Z", on: sortAZ) { sortAZ = true }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(theme.bg.ignoresSafeArea())
+            .navigationTitle("Filtres").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Réinitialiser") { sourceRaw = "all"; filter = .all; viewModeRaw = "all"; sortAZ = false }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
