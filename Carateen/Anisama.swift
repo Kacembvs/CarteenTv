@@ -71,35 +71,37 @@ extension Scripts {
       var m = location.pathname.match(/^\/catalogue\/([^\/]+)/);
       if (!m) return '[]';
       var slug = m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      var st = window.__anis = window.__anis || { eps: {}, seasons: {}, fetched: {}, pending: 0, started: false };
-      var epRx = new RegExp('^/catalogue/' + slug + '/saison-(\\d+)/episode-(\\d+)/(vf|vostfr)/?$');
-      var seRx = new RegExp('^/catalogue/' + slug + '/saison-(\\d+)/?$');
+      var st = window.__anis = window.__anis || { eps: {}, segs: {}, fetched: {}, pending: 0, started: false };
+      // La saison est un segment d'adresse : « saison-2 » ou un nom de saga (« saga-1-east-blue-episode-1-a-61 »)
+      var epRx = new RegExp('^/catalogue/' + slug + '/([^/]+)/episode-(\\d+)/(vf|vostfr)/?$');
+      var segRx = new RegExp('^/catalogue/' + slug + '/([^/]+)/?$');
       function scan(doc, base) {
         doc.querySelectorAll('a[href]').forEach(function (a) {
           var u; try { u = new URL(a.getAttribute('href'), base); } catch (e) { return; }
           if (u.origin !== location.origin) return;
           var e = u.pathname.match(epRx);
           if (e) {
-            var s = parseInt(e[1], 10); st.seasons[s] = 1;
-            var k = s + '-' + e[2];
+            st.segs[e[1]] = 1;
+            var k = e[1] + '|' + e[2];
             var prev = st.eps[k];
-            if (!prev || (e[3] === 'vf' && prev.lang !== 'vf')) st.eps[k] = { season: s, episode: parseInt(e[2], 10), lang: e[3], href: u.origin + u.pathname };
+            if (!prev || (e[3] === 'vf' && prev.lang !== 'vf')) st.eps[k] = { seg: e[1], episode: parseInt(e[2], 10), lang: e[3], href: u.origin + u.pathname };
             return;
           }
-          var s2 = u.pathname.match(seRx);
-          if (s2) st.seasons[parseInt(s2[1], 10)] = 1;
+          var s2 = u.pathname.match(segRx);
+          if (s2 && !/^episode-/.test(s2[1])) st.segs[s2[1]] = 1;
         });
       }
+      function hasEps(seg) { return Object.keys(st.eps).some(function (k) { return st.eps[k].seg === seg; }); }
       if (!st.started) {
         st.started = true;
         scan(document, location.href);
-        var cs = location.pathname.match(/saison-(\d+)/);
-        if (cs) st.seasons[parseInt(cs[1], 10)] = 1;
-        if (!Object.keys(st.seasons).length) st.seasons[1] = 1;
-        Object.keys(st.seasons).forEach(function (s) {
-          var url = location.origin + '/catalogue/' + m[1] + '/saison-' + s + '/';
-          if (st.fetched[url] || (cs && cs[1] === s)) return;
-          if (Object.keys(st.eps).some(function (k) { return st.eps[k].season === parseInt(s, 10); })) return;   // déjà listée sur cette page
+        var cs = location.pathname.match(/^\/catalogue\/[^\/]+\/([^\/]+)/);
+        if (cs) st.segs[cs[1]] = 1;
+        var segs = Object.keys(st.segs).filter(function (g) { return !hasEps(g); }).slice(0, 40);
+        if (!segs.length && !Object.keys(st.eps).length) segs = ['saison-1'];
+        segs.forEach(function (g) {
+          var url = location.origin + '/catalogue/' + m[1] + '/' + g + '/';
+          if (st.fetched[url]) return;
           st.fetched[url] = 1; st.pending++;
           fetch(url, { credentials: 'include' }).then(function (r) { return r.text(); }).then(function (t) {
             scan(new DOMParser().parseFromString(t, 'text/html'), url);
@@ -108,10 +110,19 @@ extension Scripts {
       }
       if (st.pending > 0) return '[]';
       var list = Object.keys(st.eps).map(function (k) { return st.eps[k]; });
-      list.sort(function (a, b) { return (a.season - b.season) || (a.episode - b.episode); });
-      var multi = Object.keys(st.seasons).length > 1;
+      // saisons dans l'ordre du premier épisode (numérotation continue sur One Piece, sagas)
+      var first = {};
+      list.forEach(function (e) { if (first[e.seg] === undefined || e.episode < first[e.seg]) first[e.seg] = e.episode; });
+      list.sort(function (a, b) { return (first[a.seg] - first[b.seg]) || (a.episode - b.episode); });
+      function label(seg) {
+        var n = seg.match(/^saison-(\d+)$/);
+        if (n) return 'Saison ' + n[1];
+        var t = seg.replace(/-episode-\d+-a-\d+$/, '').replace(/-/g, ' ');
+        return t.charAt(0).toUpperCase() + t.slice(1);
+      }
+      var multi = Object.keys(first).length > 1;
       return JSON.stringify(list.map(function (e) {
-        return { title: 'Épisode ' + e.episode + (multi ? ' · Saison ' + e.season : '') + (e.lang === 'vostfr' ? ' (VOSTFR)' : ''), href: e.href };
+        return { title: 'Épisode ' + e.episode + (multi ? ' · ' + label(e.seg) : '') + (e.lang === 'vostfr' ? ' (VOSTFR)' : ''), href: e.href };
       }));
     })()
     """#
