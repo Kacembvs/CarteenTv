@@ -238,7 +238,12 @@ struct HomeView: View {
     @State private var search = ""
     @State private var sortAZ = false
     @State private var filter: CatalogFilter = .all
+    @State private var showFilters = false
     @AppStorage("child.on") private var childOn = false
+
+    private var activeFilters: Int {
+        (sourceRaw != "all" ? 1 : 0) + (filter != .all ? 1 : 0) + (viewModeRaw != "all" ? 1 : 0) + (sortAZ ? 1 : 0)
+    }
 
     private var viewModeLabel: String {
         switch viewModeRaw {
@@ -313,12 +318,30 @@ struct HomeView: View {
         }
     }
 
-    /// Programme mis en avant : change chaque jour, avec une affiche
-    private var heroCard: Card? {
-        let c = pool.filter { $0.poster != nil && !$0.isMovie }
-        guard !c.isEmpty else { return nil }
+    /// La Une : d'abord ce que tu regardes, puis des titres avec affiche (mélange stable pour la journée, suit la source choisie)
+    private var featured: [Card] {
+        var out: [Card] = []
+        var seen = Set<String>()
+        func add(_ c: Card) { if c.poster != nil, seen.insert(c.href).inserted, out.count < 6 { out.append(c) } }
+        for h in lib.history where h.pos > 0 {
+            if let c = pool.first(where: { $0.href == h.showHref }) { add(c) }
+            if out.count >= 2 { break }
+        }
         let day = Calendar.current.ordinality(of: .day, in: .year, for: Date()) ?? 0
-        return c[day % c.count]
+        func score(_ c: Card) -> Int {   // empreinte déterministe (hashValue change à chaque lancement)
+            var h = 5381
+            for u in (c.href + String(day)).unicodeScalars { h = (h &* 33 &+ Int(u.value)) & 0x7fffffff }
+            return h
+        }
+        let series = pool.filter { $0.poster != nil && !$0.isMovie }
+        if selectedSource == nil {
+            for s in Source.allCases {
+                for c in series.filter({ $0.source == s }).sorted(by: { score($0) < score($1) }).prefix(2) { add(c) }
+            }
+        } else {
+            for c in series.sorted(by: { score($0) < score($1) }) { add(c) }
+        }
+        return out
     }
 
     /// Rangées des thèmes à rangées : nouveautés (par source), séries, films
@@ -360,8 +383,8 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if search.isEmpty, theme.layout == .hero, let h = heroCard {
-                        HeroBanner(card: h, theme: theme)
+                    if search.isEmpty, theme.layout == .hero, !featured.isEmpty {
+                        FeaturedCarousel(cards: featured, theme: theme)
                     }
                     if search.isEmpty {
                         if lib.history.contains(where: { $0.pos > 0 }) { ContinueRow() }
@@ -382,17 +405,9 @@ struct HomeView: View {
                         SectionTitle(text: search.isEmpty
                                      ? (theme.layout == .hero || theme.layout == .rows ? "Tout le catalogue" : "Tous les programmes")
                                      : "Résultats")
-                        sourceChips
-                        chips
-                        if viewModeRaw != "all" {
-                            Button { withAnimation { viewModeRaw = "all" } } label: {
-                                Label("\(viewModeLabel) · retirer le filtre", systemImage: "xmark.circle.fill")
-                                    .font(.footnote.weight(.semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 6)
-                                    .background(Color.white.opacity(0.12), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal)
+                        if activeFilters > 0 {
+                            Text("\(filtered.count) résultat\(filtered.count > 1 ? "s" : "") · \(activeFilters) filtre\(activeFilters > 1 ? "s" : "") actif\(activeFilters > 1 ? "s" : "")")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
                         }
                     }
                     if theme.layout == .list { CardList(cards: filtered) } else { CardGrid(cards: filtered) }
@@ -410,18 +425,19 @@ struct HomeView: View {
                     .disabled(loading)
                     .accessibilityLabel("Tout synchroniser")
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button { showFilters = true } label: {
+                        Image(systemName: activeFilters > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                            .overlay(alignment: .topTrailing) {
+                                if activeFilters > 0 {
+                                    Text("\(activeFilters)").font(.system(size: 10, weight: .bold))
+                                        .padding(3).background(Circle().fill(theme.accent)).foregroundStyle(theme.onAccent)
+                                        .offset(x: 8, y: -8)
+                                }
+                            }
+                    }
+                    .accessibilityLabel("Filtres")
                     Menu {
-                        Picker("Afficher", selection: $viewModeRaw) {
-                            Text("Tout").tag("all")
-                            Text("Déjà commencés").tag("started")
-                            Text("Pas encore commencés").tag("fresh")
-                            Text("Dans ma liste").tag("mylist")
-                        }
-                        Picker("Tri", selection: $sortAZ) {
-                            Text("Ordre du site").tag(false)
-                            Text("A → Z").tag(true)
-                        }
                         Button("Recharger le catalogue", systemImage: "arrow.clockwise") {
                             Task { await load(selectedSources) }
                         }
@@ -430,8 +446,12 @@ struct HomeView: View {
                                 Task { await load([s]) }
                             }
                         }
-                    } label: { Image(systemName: "arrow.up.arrow.down.circle") }
+                    } label: { Image(systemName: "ellipsis.circle") }
                 }
+            }
+            .sheet(isPresented: $showFilters) {
+                FilterSheet(sourceRaw: $sourceRaw, filter: $filter, viewModeRaw: $viewModeRaw, sortAZ: $sortAZ,
+                            sourceCount: { sourceCount($0) }, typeCount: { count($0) })
             }
             .refreshable { await load(selectedSources) }
             .onAppear { syncFromCache() }
@@ -1100,6 +1120,7 @@ struct SettingsView: View {
     @AppStorage("baseURL.nakanime") private var baseURLNakanime = "https://nakanime.tv/"
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
+    @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("dlfile") private var dlFile = false
     @State private var testURL = ""
     @State private var report = ""
@@ -1144,6 +1165,12 @@ struct SettingsView: View {
                     }
                     Toggle("Épisode suivant automatique", isOn: $autoNext)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
+                    Picker("Carte « Épisode suivant »", selection: $nextLead) {
+                        Text("Désactivée").tag(0)
+                        Text("10 s avant la fin").tag(10)
+                        Text("20 s avant la fin").tag(20)
+                        Text("30 s avant la fin").tag(30)
+                    }
                     Text("VLC et Outplayer reçoivent le lien direct de la vidéo. Le lecteur intégré envoie en plus le Referer du site et enchaîne les épisodes.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
