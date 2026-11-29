@@ -1,0 +1,40 @@
+name: Carateen
+options:
+  bundleIdPrefix: com.kacem
+  deploymentTarget:
+    iOS: "26.0"
+targets:
+  Carateen:
+    type: application
+    platform: iOS
+    sources:
+      - Carateen
+    info:
+      path: Carateen/Info.plist
+      properties:
+        CFBundleDisplayName: Carateen
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        LSApplicationQueriesSchemes: [vlc, vlc-x-callback, outplayer]
+        UIRequiresFullScreen: true
+        NSFaceIDUsageDescription: Débloquer le contrôle parental
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kacem.carateen
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"

@@ -14,18 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Décompresser le projet
-        run: unzip -q Carateen-app-v2.zip
-
       - name: Installer XcodeGen
         run: brew install xcodegen
 
       - name: Générer le projet Xcode
-        working-directory: Carateen-app-v2
         run: xcodegen generate
 
       - name: Compiler sans signature
-        working-directory: Carateen-app-v2
         run: |
           xcodebuild -project Carateen.xcodeproj \
             -scheme Carateen \
@@ -36,7 +31,6 @@ jobs:
             build
 
       - name: Créer l'IPA
-        working-directory: Carateen-app-v2
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Carateen.app Payload/
@@ -45,11 +39,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Carateen-ipa
-          path: Carateen-app-v2/Carateen.ipa
+          path: Carateen.ipa
 
       - name: Publier l'IPA dans Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Carateen build ${{ github.run_number }}
-          files: Carateen-app-v2/Carateen.ipa
+          files: Carateen.ipa
