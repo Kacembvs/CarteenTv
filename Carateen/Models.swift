@@ -120,7 +120,8 @@ enum Cache {
 
     static func cards(_ source: Source = .carateen) -> [Card] {
         guard let d = UserDefaults.standard.data(forKey: source.cacheKey) else { return [] }
-        return (try? JSONDecoder().decode([Card].self, from: d)) ?? []
+        let cards = (try? JSONDecoder().decode([Card].self, from: d)) ?? []
+        return source == .anisama ? cards.map { Anisama.withPoster($0) } : cards
     }
     static func save(_ c: [Card], _ source: Source = .carateen) {
         if let d = try? JSONEncoder().encode(c) {

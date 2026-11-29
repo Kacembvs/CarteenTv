@@ -97,7 +97,9 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .carateen: return Scripts.episodes
         case .nakanime: return Scripts.nakanimeEpisodes
-        case .anisama: return Scripts.anisamaEpisodes
+        case .anisama:
+            let l = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"
+            return "window.__anisLang='\(l == "vostfr" ? "vostfr" : "vf")';" + Scripts.anisamaEpisodes
         case .cartoony, .arabicToons: return Scripts.cartoonyEpisodes
         }
     }
@@ -494,6 +496,8 @@ enum SourceSelfTest {
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
         check("Anisama : sitemap", Anisama.parseSitemap("<urlset><url><loc>https://anisama.fr/catalogue/dragon-ball-z/</loc></url><url><loc>https://anisama.fr/catalogue/x/saison-1/episode-1/vf/</loc></url></urlset>").cards.count == 1)
+        check("Anisama : affiche déduite du nom de la série",
+              Anisama.withPoster(Card(title: "DBZ", href: "https://anisama.fr/catalogue/dragon-ball-z/")).poster == "https://anisama.fr/uploads/covers/dragon-ball-z.webp")
         check("Script Anisama · épisodes : syntaxe", jsSyntaxError(Scripts.anisamaEpisodes) == nil)
         check("Carateen reste Carateen", Source.of("https://carateen.tv/watch/sp/12") == .carateen)
         check("Cartoony reste Cartoony", Source.of("https://cartoony.net/watch/1141") == .cartoony)

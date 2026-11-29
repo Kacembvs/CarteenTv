@@ -16,6 +16,15 @@ enum Anisama {
         return parts[1]
     }
 
+    /// L'affiche d'une série suit toujours le même schéma : /uploads/covers/<série>.webp
+    static func withPoster(_ c: Card) -> Card {
+        var c = c
+        if c.poster == nil, let s = slug(of: c.href), let u = URL(string: c.href), let h = u.host {
+            c.poster = "https://\(h)/uploads/covers/\(s).webp"
+        }
+        return c
+    }
+
     static func parseSitemap(_ xml: String) -> (cards: [Card], maps: [String]) {
         var cards: [Card] = [], maps: [String] = []
         let rx = try? NSRegularExpression(pattern: "<loc>\\s*([^<\\s]+)\\s*</loc>")
@@ -23,7 +32,7 @@ enum Anisama {
         for m in rx?.matches(in: xml, range: NSRange(location: 0, length: ns.length)) ?? [] {
             let loc = ns.substring(with: m.range(at: 1))
             if loc.lowercased().hasSuffix(".xml") || loc.lowercased().contains("sitemap") { maps.append(loc); continue }
-            if let s = slug(of: loc) { cards.append(Card(title: title(fromSlug: s), href: loc.hasSuffix("/") ? loc : loc + "/", poster: nil)) }
+            if let s = slug(of: loc) { cards.append(withPoster(Card(title: title(fromSlug: s), href: loc.hasSuffix("/") ? loc : loc + "/", poster: nil))) }
         }
         return (cards, maps)
     }
@@ -84,7 +93,8 @@ extension Scripts {
             st.segs[e[1]] = 1;
             var k = e[1] + '|' + e[2];
             var prev = st.eps[k];
-            if (!prev || (e[3] === 'vf' && prev.lang !== 'vf')) st.eps[k] = { seg: e[1], episode: parseInt(e[2], 10), lang: e[3], href: u.origin + u.pathname };
+            var want = window.__anisLang === 'vostfr' ? 'vostfr' : 'vf';
+            if (!prev || (e[3] === want && prev.lang !== want)) st.eps[k] = { seg: e[1], episode: parseInt(e[2], 10), lang: e[3], href: u.origin + u.pathname };
             return;
           }
           var s2 = u.pathname.match(segRx);

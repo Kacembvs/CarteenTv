@@ -1122,6 +1122,8 @@ struct SettingsView: View {
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
     @AppStorage("nextLead") private var nextLead = 20
+    @AppStorage("introLen") private var introLen = 85
+    @AppStorage("anisama.lang") private var anisamaLang = "vf"
     @AppStorage("dlfile") private var dlFile = false
     @State private var testURL = ""
     @State private var report = ""
@@ -1171,6 +1173,19 @@ struct SettingsView: View {
                         Text("10 s avant la fin").tag(10)
                         Text("20 s avant la fin").tag(20)
                         Text("30 s avant la fin").tag(30)
+                    }
+                    Picker("Passer le générique", selection: $introLen) {
+                        Text("Désactivé").tag(0)
+                        Text("Jusqu'à 30 s").tag(30)
+                        Text("Jusqu'à 60 s").tag(60)
+                        Text("Jusqu'à 85 s").tag(85)
+                        Text("Jusqu'à 120 s").tag(120)
+                    }
+                    Text("Le bouton n'apparaît que pendant ce début d'épisode et saute jusqu'à cet instant, pas au-delà.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Picker("Langue Anisama", selection: $anisamaLang) {
+                        Text("VF (sinon VOSTFR)").tag("vf")
+                        Text("VOSTFR (sinon VF)").tag("vostfr")
                     }
                     Text("VLC et Outplayer reçoivent le lien direct de la vidéo. Le lecteur intégré envoie en plus le Referer du site et enchaîne les épisodes.")
                         .font(.footnote).foregroundStyle(.secondary)

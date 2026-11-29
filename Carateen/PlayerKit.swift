@@ -34,7 +34,8 @@ final class PlayerModel: ObservableObject {
     @Published var brightness: CGFloat = UIScreen.main.brightness { didSet { UIScreen.main.brightness = brightness } }
     private let originalBrightness = UIScreen.main.brightness
 
-    static let introSkip = 85.0             // saut du générique, en secondes
+    /// Fin du générique, en secondes depuis le début (réglage « Passer le générique », 0 = désactivé)
+    static var introLen: Double { Double(UserDefaults.standard.object(forKey: "introLen") as? Int ?? 85) }
     private var token: Any?
     private var endToken: NSObjectProtocol?
     private var statusObs: NSKeyValueObservation?
@@ -162,8 +163,8 @@ final class PlayerModel: ObservableObject {
     func toggle() { playing ? player.pause() : player.play() }
     func seek(to t: Double) { player.seek(to: CMTime(seconds: max(0, min(t, dur > 0 ? dur : t)), preferredTimescale: 600)) }
     func skip(_ d: Double) { seek(to: pos + d) }
-    func skipIntro() { introSkipped = true; skip(Self.introSkip) }
-    var canSkipIntro: Bool { !introSkipped && pos < 240 && dur > 600 }
+    func skipIntro() { introSkipped = true; seek(to: max(pos, Self.introLen)) }
+    var canSkipIntro: Bool { let l = Self.introLen; return l > 0 && !introSkipped && pos < l - 3 && dur > 600 }
 
     func setRate(_ r: Float) {
         rate = r
@@ -207,7 +208,13 @@ final class PlayerModel: ObservableObject {
 
 /// Volume de l'iPhone (celui des boutons physiques), réglé par un MPVolumeView invisible
 enum SystemVolume {
-    private static let view = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 10, height: 10))
+    private static let view: MPVolumeView = {
+        let v = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 10, height: 10))
+        v.showsRouteButton = false      // pas de panneau de sortie audio (AirPlay) sur un toucher
+        v.alpha = 0.01
+        v.isUserInteractionEnabled = false
+        return v
+    }()
     static func set(_ v: Float) {
         if view.superview == nil {
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.addSubview(view)
@@ -270,6 +277,7 @@ struct PlayerCover: View {
             gestures
             if m.buffering { ProgressView().controlSize(.large).tint(.white) }
             if showUI && !locked { controls.transition(.opacity) }
+            if adjusting != nil { adjustHUD }
             if locked && showUI {
                 VStack { HStack { Spacer(); roundButton("lock.fill") { locked = false; wake() } }.padding(); Spacer() }
             }
@@ -280,6 +288,7 @@ struct PlayerCover: View {
         .onAppear { wake() }
         .onDisappear { m.stop(); Orientation.set(.portrait) }
         .animation(.easeInOut(duration: 0.2), value: showUI)
+        .animation(.easeInOut(duration: 0.15), value: adjusting)
         .animation(.easeInOut(duration: 0.25), value: showList)
     }
 
@@ -301,25 +310,50 @@ struct PlayerCover: View {
     /// Glisser vers le haut / le bas : moitié gauche = luminosité, moitié droite = volume (une hauteur d'écran ≈ 400 pt = 100 %)
     @State private var baseB: Double?
     @State private var baseV: Double?
+    @State private var adjusting: String?        // « b » luminosité, « v » volume : curseur visible seulement pendant le geste
+    @State private var adjustTask: Task<Void, Never>?
+    private func adjustBegan(_ k: String) {
+        adjustTask?.cancel()
+        if adjusting == nil { showUI = false; hideTask?.cancel() }   // pas de commandes en même temps que le curseur
+        adjusting = k
+    }
+    private func adjustEnded() {
+        adjustTask?.cancel()
+        adjustTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !Task.isCancelled { adjusting = nil }
+        }
+    }
+    private var adjustHUD: some View {
+        HStack {
+            if adjusting == "b" { SideSlider(icon: "sun.max.fill", value: .constant(Double(m.brightness))).allowsHitTesting(false) }
+            Spacer()
+            if adjusting == "v" { SideSlider(icon: "speaker.wave.2.fill", value: .constant(Double(m.volume))).allowsHitTesting(false) }
+        }
+        .frame(maxHeight: 200)
+        .padding(.horizontal, 18)
+        .transition(.opacity)
+        .allowsHitTesting(false)
+    }
     private func brightnessDrag() -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { d in
                 guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
                 if baseB == nil { baseB = Double(m.brightness) }
+                adjustBegan("b")
                 m.brightness = CGFloat(min(1, max(0.02, (baseB ?? 0.5) - Double(d.translation.height) / 400)))
-                wake()
             }
-            .onEnded { _ in baseB = nil }
+            .onEnded { _ in baseB = nil; adjustEnded() }
     }
     private func volumeDrag() -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { d in
                 guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
                 if baseV == nil { baseV = Double(m.volume) }
+                adjustBegan("v")
                 m.volume = Float(min(1, max(0, (baseV ?? 0.5) - Double(d.translation.height) / 400)))
-                wake()
             }
-            .onEnded { _ in baseV = nil }
+            .onEnded { _ in baseV = nil; adjustEnded() }
     }
 
     private func toggleUI() {
@@ -358,13 +392,6 @@ struct PlayerCover: View {
                 bottomBar
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
-            HStack {
-                SideSlider(icon: "sun.max.fill", value: Binding(get: { Double(m.brightness) }, set: { m.brightness = CGFloat($0); wake() }))
-                Spacer()
-                SideSlider(icon: "speaker.wave.2.fill", value: Binding(get: { Double(m.volume) }, set: { m.volume = Float($0); wake() }))
-            }
-            .frame(maxHeight: 190)
-            .padding(.horizontal, 6)
             if m.canSkipIntro {
                 VStack { Spacer(); HStack { Spacer()
                     Button { m.skipIntro(); wake() } label: {
@@ -485,7 +512,7 @@ struct PlayerCover: View {
                 }
                 Spacer()
                 if m.canSkipIntro == false, m.dur > 0 {
-                    Button { m.skipIntro(); wake() } label: { Label("+85 s", systemImage: "forward") }
+                    Button { m.skipIntro(); wake() } label: { Label("+\(Int(PlayerModel.introLen)) s", systemImage: "forward") }
                 }
             }
             .font(.footnote.weight(.semibold))
