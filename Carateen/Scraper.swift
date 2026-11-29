@@ -397,6 +397,7 @@ enum Scraper {
     /// Catalogue complet d'une source : une ou plusieurs pages (réglage), sans doublons
     static func catalog(for s: Source) async -> [Card] {
         if s == .nakanime { return await Nakanime.fullCatalog(s.catalogURLs) }
+        if s == .anisama, let u = s.catalogURLs.first { return await Anisama.cards(base: u) }
         var out: [Card] = []
         var seen = Set<String>()
         let urls = s.catalogURLs

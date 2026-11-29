@@ -151,7 +151,7 @@ struct StatsSection: View {
 enum Backup {
     static let keys = ["lib.fav", "lib.mylist", "lib.later", "lib.liked", "lib.lists", "lib.hist", "lib.watched",
                        "stats.seconds", "child.allowed", "theme", "player", "autonext", "dlfile", "viewMode", "homeSource",
-                       "baseURL", "baseURL.cartoony", "baseURL.arabictoons", "baseURL.nakanime"]
+                       "baseURL", "baseURL.cartoony", "baseURL.arabictoons", "baseURL.nakanime", "baseURL.anisama"]
 
     static func export() -> URL? {
         var out: [String: Any] = [:]

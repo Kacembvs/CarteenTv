@@ -1118,6 +1118,7 @@ struct SettingsView: View {
     @AppStorage("baseURL.cartoony") private var baseURLCartoony = "https://cartoony.net/"
     @AppStorage("baseURL.arabictoons") private var baseURLArabic = "https://arabic-toons.com/"
     @AppStorage("baseURL.nakanime") private var baseURLNakanime = "https://nakanime.tv/"
+    @AppStorage("baseURL.anisama") private var baseURLAnisama = "https://anisama.fr/catalogue/"
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
     @AppStorage("nextLead") private var nextLead = 20
@@ -1192,6 +1193,8 @@ struct SettingsView: View {
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Catalogue Nakanime (plusieurs adresses possibles)", text: $baseURLNakanime)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Catalogue Anisama", text: $baseURLAnisama)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 Section("Diagnostic") {
                     TextField("URL d'une page (série ou épisode)", text: $testURL)
@@ -1200,6 +1203,7 @@ struct SettingsView: View {
                     Button("Tester le catalogue Cartoony") { run { await testCatalog(.cartoony) } }
                     Button("Tester le catalogue Arabic Toons") { run { await testCatalog(.arabicToons) } }
                     Button("Tester le catalogue Nakanime") { run { await testCatalog(.nakanime) } }
+                    Button("Tester le catalogue Anisama") { run { await testCatalog(.anisama) } }
                     Button("Vérifier les sources (routage, motifs, scripts)") { run { SourceSelfTest.run() } }
                     Button("Vider le cache du catalogue") {
                         for src in Source.allCases { UserDefaults.standard.removeObject(forKey: src.cacheKey) }

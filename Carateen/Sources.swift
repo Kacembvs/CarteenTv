@@ -3,7 +3,7 @@ import JavaScriptCore
 
 /// Sources de contenu. La source d'un programme ou d'un épisode se déduit du NOM D'HÔTE de son URL.
 enum Source: String, CaseIterable, Identifiable, Codable {
-    case carateen, cartoony, arabicToons, nakanime
+    case carateen, cartoony, arabicToons, nakanime, anisama
 
     var id: String { rawValue }
     var label: String {
@@ -12,6 +12,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .cartoony: return "Cartoony"
         case .arabicToons: return "Arabic Toons"
         case .nakanime: return "Nakanime"
+        case .anisama: return "Anisama"
         }
     }
     var defaultURL: String {
@@ -20,6 +21,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .cartoony: return "https://cartoony.net/"
         case .arabicToons: return "https://arabic-toons.com/"
         case .nakanime: return "https://nakanime.tv/"
+        case .anisama: return "https://anisama.fr/catalogue/"
         }
     }
     /// Clé de réglage de l'URL du catalogue (« baseURL » conservée pour Carateen : réglage existant)
@@ -29,6 +31,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .cartoony: return "baseURL.cartoony"
         case .arabicToons: return "baseURL.arabictoons"
         case .nakanime: return "baseURL.nakanime"
+        case .anisama: return "baseURL.anisama"
         }
     }
     var cacheKey: String {
@@ -37,6 +40,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .cartoony: return "cards.cache.cartoony"
         case .arabicToons: return "cards.cache.arabictoons"
         case .nakanime: return "cards.cache.nakanime"
+        case .anisama: return "cards.cache.anisama"
         }
     }
     var baseURL: String {
@@ -58,6 +62,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         let host = (URL(string: href)?.host ?? href).lowercased()
         if host.contains("arabic-toons") { return .arabicToons }
         if host.contains("nakanime") { return .nakanime }
+        if host.contains("anisama") { return .anisama }
         if host.contains("cartoony") { return .cartoony }
         return .carateen
     }
@@ -68,13 +73,14 @@ enum Source: String, CaseIterable, Identifiable, Codable {
     /// Pas de téléchargement hors-ligne quand il n'y a pas de flux directement fourni
     var supportsDownload: Bool { !playsInBrowser }
     /// Le script d'extraction renvoie déjà les épisodes dans le bon ordre (saisons comprises) : pas de tri par numéro
-    var scriptOrdersEpisodes: Bool { self == .nakanime }
+    var scriptOrdersEpisodes: Bool { self == .nakanime || self == .anisama }
 
     // Scripts d'extraction (navigateur caché). Arabic Toons lit le HTML directement (ArabicToons.swift) : ses scripts ne servent pas.
     var readyScript: String {
         switch self {
         case .carateen: return "!!document.getElementById('allShowsGrid')"
         case .nakanime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
+        case .anisama: return "document.querySelectorAll('a[href*=\"/catalogue/\"]').length > 2"
         case .cartoony, .arabicToons: return "document.querySelectorAll('a img').length > 3"
         }
     }
@@ -83,6 +89,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .carateen: return Scripts.cards
         case .nakanime: return Scripts.nakanimeCards
+        case .anisama: return Scripts.cartoonyCards
         case .cartoony, .arabicToons: return Scripts.cartoonyCards
         }
     }
@@ -90,6 +97,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .carateen: return Scripts.episodes
         case .nakanime: return Scripts.nakanimeEpisodes
+        case .anisama: return Scripts.anisamaEpisodes
         case .cartoony, .arabicToons: return Scripts.cartoonyEpisodes
         }
     }
@@ -482,6 +490,11 @@ enum SourceSelfTest {
         check("Route overlay Nakanime", Nakanime.overlayURL(for: "https://nakanime.tv/anime/404/dragon-ball-z")?.absoluteString
               == "https://nakanime.tv/catalog?overlay=%2Fanime%2F404%2Fdragon-ball-z")
         check("Écran de connexion détecté", Nakanime.isLoginWall("Bon retour. Connecte-toi… MOT DE PASSE Se connecter Créer un compte"))
+        check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
+        check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
+              && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
+        check("Anisama : sitemap", Anisama.parseSitemap("<urlset><url><loc>https://anisama.fr/catalogue/dragon-ball-z/</loc></url><url><loc>https://anisama.fr/catalogue/x/saison-1/episode-1/vf/</loc></url></urlset>").cards.count == 1)
+        check("Script Anisama · épisodes : syntaxe", jsSyntaxError(Scripts.anisamaEpisodes) == nil)
         check("Carateen reste Carateen", Source.of("https://carateen.tv/watch/sp/12") == .carateen)
         check("Cartoony reste Cartoony", Source.of("https://cartoony.net/watch/1141") == .cartoony)
         check("Arabic Toons reste Arabic Toons", Source.of("https://arabic-toons.com/x-1740913514-anime-streaming.html") == .arabicToons)
