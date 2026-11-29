@@ -96,7 +96,7 @@ struct SiteWebView: UIViewRepresentable {
 
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
             DispatchQueue.main.async { self.parent.loading = false; self.parent.current = w.url }
-            guard let key = parent.cacheKey, !(w.url?.path.contains("/episode/") ?? false) else { return }   // la lecture de la liste ne tourne jamais sur une page d'épisode
+            guard let key = parent.cacheKey, !((w.url?.path.contains("/episode/") ?? false) || (w.url?.path.hasSuffix("/watch") ?? false)) else { return }   // la lecture de la liste ne tourne jamais sur une page d'épisode
             // Page réellement affichée (vérification Cloudflare passée par l'utilisateur) : on y lit la liste d'épisodes
             generation += 1
             let g = generation
@@ -138,7 +138,7 @@ struct SiteBrowserCover: View {
     /// Reprise (« Reprendre » sur la fiche), épisode précédent marqué vu, paysage automatique sur une page d'épisode
     private func handle(_ url: URL?) {
         guard let u = url else { return }
-        let isEpisode = u.path.contains("/episode/")
+        let isEpisode = u.path.contains("/episode/") || u.path.hasSuffix("/watch")
         Orientation.set(isEpisode ? .landscape : .portrait)
         guard isEpisode, let ep = session.episodes.first(where: { u.absoluteString.hasPrefix($0.href) }) else { return }
         if let last = lastKey, last != ep.id { Library.shared.markWatched(last) }

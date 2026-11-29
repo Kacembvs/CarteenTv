@@ -395,7 +395,7 @@ extension Scripts {
       var seasonInfo = readSeasons();
       window.__csTry = (window.__csTry || 0) + 1;
       // le menu s'ouvre au premier passage : on laisse quelques passages avant de se contenter du nombre total
-      if (!seasonInfo.length && total > 0 && window.__csTry < 6) return '[]';
+      if (!seasonInfo.length && total > 0 && window.__csTry < 6 && !/Regarder le film/i.test(txt)) return '[]';
       if (id && seasonInfo.length >= 2) {
         var start = 1;
         var byEp = {};
@@ -417,6 +417,11 @@ extension Scripts {
           if (!have[k]) add(1, k, location.origin + '/anime/' + id + '/season/1/episode/' + k);
         }
         filled = true;
+      }
+
+      // Film (ou spécial) : pas d'épisodes, un bouton « Regarder le film » qui mène à /anime/<id>/watch
+      if (!list.length && id && /Regarder le film/i.test(txt)) {
+        return JSON.stringify([{ title: 'Film', href: location.origin + '/anime/' + id + '/watch' }]);
       }
 
       list.sort(function (x, y) { return (x.season - y.season) || (x.episode - y.episode); });
