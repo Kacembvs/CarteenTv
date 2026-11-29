@@ -1,0 +1,261 @@
+import Foundation
+import AVFoundation
+
+enum DLState: String, Codable { case resolving, downloading, done, failed }
+
+struct DLRecord: Codable, Identifiable {
+    var id: String            // href de l'épisode
+    var title: String
+    var show: String
+    var poster: String?
+    var state: DLState
+    var progress: Double
+    var relPath: String?
+    var message: String?
+}
+
+@MainActor
+final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDelegate, AVAssetDownloadDelegate {
+    static let shared = DownloadManager()
+
+    @Published private(set) var records: [DLRecord] = []
+    private var fileSession: URLSession!
+    private var hlsSession: AVAssetDownloadURLSession!
+    private let storeKey = "dl.records"
+
+    // Exports HLS → fichier (tâches en cours et fichiers temporaires)
+    private var exportTasks: [String: Task<Void, Never>] = [:]
+    private var exportPartial: [String: URL] = [:]
+
+    override init() {
+        super.init()
+        if let d = UserDefaults.standard.data(forKey: storeKey),
+           var r = try? JSONDecoder().decode([DLRecord].self, from: d) {
+            for i in r.indices where r[i].state == .resolving { r[i].state = .failed; r[i].message = "Interrompu" }
+            records = r
+        }
+        prepareFolder()
+        fileSession = URLSession(configuration: .background(withIdentifier: "tv.carateen.files"), delegate: self, delegateQueue: nil)
+        hlsSession = AVAssetDownloadURLSession(configuration: .background(withIdentifier: "tv.carateen.hls"),
+                                               assetDownloadDelegate: self, delegateQueue: .main)
+    }
+
+    /// Crée Documents/Downloads et y dépose un petit fichier,
+    /// pour que le dossier de l'app apparaisse dans l'app Fichiers dès le premier lancement.
+    private func prepareFolder() {
+        let dir = Paths.downloads
+        let note = dir.appendingPathComponent("Lisez-moi.txt")
+        if !FileManager.default.fileExists(atPath: note.path) {
+            let text = "Les épisodes téléchargés en fichier (.mp4 ou .ts) sont enregistrés ici : tu peux les copier sur une clé USB, un PC ou une TV.\nLes épisodes téléchargés en mode « dans l'app » (HLS) ne sont pas visibles dans Fichiers.\n"
+            try? text.write(to: note, atomically: true, encoding: .utf8)
+        }
+    }
+
+    // MARK: état
+
+    func record(_ id: String) -> DLRecord? { records.first { $0.id == id } }
+
+    func localURL(for id: String) -> URL? {
+        guard let r = record(id), r.state == .done, let rel = r.relPath else { return nil }
+        let u = Paths.absolute(rel)
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    private func save() {
+        if let d = try? JSONEncoder().encode(records) { UserDefaults.standard.set(d, forKey: storeKey) }
+    }
+    private func upsert(_ r: DLRecord) {
+        if let i = records.firstIndex(where: { $0.id == r.id }) { records[i] = r } else { records.insert(r, at: 0) }
+        save()
+    }
+    private func setProgress(_ id: String, _ p: Double) {
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].progress = p; records[i].state = .downloading }
+    }
+    private func finish(_ id: String, rel: String) {
+        if let i = records.firstIndex(where: { $0.id == id }) {
+            records[i].state = .done; records[i].progress = 1; records[i].relPath = rel; records[i].message = nil
+        }
+        save()
+    }
+    private func fail(_ id: String, _ msg: String) {
+        if let i = records.firstIndex(where: { $0.id == id }) {
+            if records[i].state == .done { return }
+            records[i].state = .failed; records[i].message = msg
+        }
+        save()
+    }
+
+    // MARK: noms de fichiers lisibles
+
+    private static func safeName(_ s: String) -> String {
+        let bad = CharacterSet(charactersIn: "/\\:?%*|\"<>\n\r\t")
+        var out = s.components(separatedBy: bad).joined(separator: "-")
+        out = out.replacingOccurrences(of: "  ", with: " ")
+        out = out.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
+        if out.count > 120 { out = String(out.prefix(120)) }
+        return out
+    }
+
+    /// Renomme le fichier temporaire en « Série - Épisode.<ext> » puis marque le téléchargement terminé.
+    private func finishFile(_ id: String, tmpName: String, ext: String = "mp4") {
+        let dir = Paths.downloads
+        let src = dir.appendingPathComponent(tmpName)
+        var finalName = tmpName
+        var base = UUID().uuidString
+        if let r = record(id) {
+            let b = Self.safeName("\(r.show) - \(r.title)")
+            if !b.isEmpty { base = b }
+        }
+        var candidate = base + "." + ext
+        var n = 2
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(candidate).path) {
+            candidate = "\(base) (\(n)).\(ext)"
+            n += 1
+        }
+        do {
+            try FileManager.default.moveItem(at: src, to: dir.appendingPathComponent(candidate))
+            finalName = candidate
+        } catch {
+            finalName = tmpName
+        }
+        finish(id, rel: "Documents/Downloads/" + finalName)
+    }
+
+    // MARK: actions
+
+    /// `asFile` : nil = suivre le réglage « Fichiers pour USB / PC / TV » ; true/false = forcer.
+    func enqueue(_ ep: Episode, show: Card, asFile: Bool? = nil) async {
+        guard Source.of(ep.href).supportsDownload else { return }   // ex. Nakanime : lecture dans le navigateur seulement
+        if let r = record(ep.id), r.state != .failed { return }
+        upsert(DLRecord(id: ep.id, title: ep.title, show: show.title, poster: show.poster, state: .resolving, progress: 0))
+        guard let page = URL(string: ep.href), let s = await Scraper.stream(for: page) else {
+            fail(ep.id, "Lien vidéo introuvable"); return
+        }
+        setProgress(ep.id, 0)
+        save()
+        var headers = ["User-Agent": userAgent]
+        if let r = s.referer { headers["Referer"] = r }
+        let wantFile = asFile ?? UserDefaults.standard.bool(forKey: "dlfile")
+
+        if s.url.absoluteString.lowercased().contains(".m3u8") {
+            if wantFile {
+                var h = headers
+                if let c = s.cookieHeader, !c.isEmpty { h["Cookie"] = c }
+                exportHLS(ep.id, url: s.url, headers: h)
+                return
+            }
+            let asset = AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers,
+                                                         AVURLAssetHTTPUserAgentKey: userAgent])
+            guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: ep.title,
+                                                              assetArtworkData: nil, options: nil) else {
+                fail(ep.id, "Téléchargement HLS impossible"); return
+            }
+            task.taskDescription = ep.id
+            task.resume()
+        } else {
+            var req = URLRequest(url: s.url)
+            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+            let t = fileSession.downloadTask(with: req)
+            t.taskDescription = ep.id
+            t.resume()
+        }
+    }
+
+    func delete(_ id: String) {
+        for s in [fileSession!, hlsSession!] {
+            s.getAllTasks { tasks in tasks.filter { $0.taskDescription == id }.forEach { $0.cancel() } }
+        }
+        exportTasks[id]?.cancel()
+        exportTasks[id] = nil
+        if let p = exportPartial[id] { try? FileManager.default.removeItem(at: p); exportPartial[id] = nil }
+        if let rel = record(id)?.relPath { try? FileManager.default.removeItem(at: Paths.absolute(rel)) }
+        records.removeAll { $0.id == id }
+        save()
+    }
+
+    // MARK: export HLS → fichier unique
+
+    private func exportHLS(_ id: String, url: URL, headers: [String: String]) {
+        let exporter = HLSExporter(headers: headers)
+        let tmpName = UUID().uuidString + ".part"
+        let tmp = Paths.downloads.appendingPathComponent(tmpName)
+        exportPartial[id] = tmp
+        exportTasks[id] = Task { [weak self] in
+            do {
+                let ext = try await exporter.export(from: url, to: tmp) { p in
+                    Task { @MainActor [weak self] in self?.setProgress(id, p) }
+                }
+                self?.exportDone(id, tmpName: tmpName, ext: ext)
+            } catch {
+                self?.exportFailed(id, tmp: tmp, error: error)
+            }
+        }
+    }
+
+    private func exportDone(_ id: String, tmpName: String, ext: String) {
+        exportTasks[id] = nil
+        exportPartial[id] = nil
+        finishFile(id, tmpName: tmpName, ext: ext)
+    }
+
+    private func exportFailed(_ id: String, tmp: URL, error: Error) {
+        exportTasks[id] = nil
+        exportPartial[id] = nil
+        try? FileManager.default.removeItem(at: tmp)
+        if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return }
+        fail(id, error.localizedDescription)
+    }
+
+    // MARK: delegates (fichiers MP4)
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                                totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0, let id = downloadTask.taskDescription else { return }
+        let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        Task { @MainActor in self.setProgress(id, p) }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let id = downloadTask.taskDescription else { return }
+        if let h = downloadTask.response as? HTTPURLResponse, h.statusCode >= 400 {
+            Task { @MainActor in self.fail(id, "Erreur HTTP \(h.statusCode)") }
+            return
+        }
+        // Le fichier temporaire est supprimé à la sortie de cette méthode : on le déplace tout de suite.
+        let tmpName = UUID().uuidString + ".mp4"
+        let dest = Paths.downloads.appendingPathComponent(tmpName)
+        do {
+            try FileManager.default.moveItem(at: location, to: dest)
+            Task { @MainActor in self.finishFile(id, tmpName: tmpName, ext: "mp4") }
+        } catch {
+            let msg = error.localizedDescription
+            Task { @MainActor in self.fail(id, msg) }
+        }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error = error, let id = task.taskDescription else { return }
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        let msg = error.localizedDescription
+        Task { @MainActor in self.fail(id, msg) }
+    }
+
+    // MARK: delegates (HLS)
+
+    nonisolated func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didLoad timeRange: CMTimeRange,
+                                totalTimeRangesLoaded loadedTimeRanges: [NSValue], timeRangeExpectedToLoad: CMTimeRange) {
+        guard let id = assetDownloadTask.taskDescription else { return }
+        let total = CMTimeGetSeconds(timeRangeExpectedToLoad.duration)
+        guard total > 0 else { return }
+        var done = 0.0
+        for v in loadedTimeRanges { done += CMTimeGetSeconds(v.timeRangeValue.duration) }
+        let p = min(done / total, 1)
+        Task { @MainActor in self.setProgress(id, p) }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, assetDownloadTask: AVAssetDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let id = assetDownloadTask.taskDescription else { return }
+        let rel = location.relativePath
+        Task { @MainActor in self.finish(id, rel: rel) }
+    }
+}
