@@ -572,9 +572,9 @@ struct ShowView: View {
         }
     }
 
-    /// Liste enregistrée affichée tout de suite, puis rafraîchie en arrière-plan.
+    /// Liste enregistrée affichée tout de suite ; relue seulement si elle a plus de 6 h (ou si on tire pour actualiser).
     /// Un échec de lecture ne vide jamais une liste déjà connue.
-    private func reloadEpisodes() async {
+    private func reloadEpisodes(force: Bool = false) async {
         guard let u = URL(string: card.href) else { return }
         let cached = Cache.episodes(card.href)
         if eps.isEmpty && !cached.isEmpty { eps = cached }
@@ -584,8 +584,14 @@ struct ShowView: View {
             showFetch = eps.isEmpty
             return
         }
+        if !force, !cached.isEmpty, (Cache.episodesAge(card.href) ?? 99) < 6 {
+            loading = false
+            return
+        }
         loading = eps.isEmpty
+        Activity.episodes.begin("Lecture des épisodes", steps: 1)
         let fresh = await Scraper.episodes(from: u)
+        Activity.episodes.end()
         if !fresh.isEmpty {
             eps = fresh
             Cache.saveEpisodes(fresh, card.href)
@@ -643,7 +649,10 @@ struct ShowView: View {
                         showFetch = false
                     }
                 } else if loading {
-                    ElapsedLoading(label: "Lecture des épisodes…", limit: card.source == .nakanime ? 25 : 12)
+                    VStack(spacing: 8) {
+                        ActivityBanner(Activity.episodes)
+                        ElapsedLoading(label: "Temps écoulé :", limit: card.source == .nakanime ? 25 : 12)
+                    }
                 } else if eps.isEmpty {
                     Text("Aucun épisode détecté (Réglages → Diagnostic).").foregroundStyle(.secondary)
                 }
@@ -689,6 +698,7 @@ struct ShowView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .refreshable { await reloadEpisodes(force: true) }
         .task { childAllowed = Parental.allowed.contains(card.href); await reloadEpisodes() }
         .onReceive(Playback.shared.$site) { s in
             // le navigateur du site vient d'être fermé : on relit les épisodes (la vérification a pu être passée)

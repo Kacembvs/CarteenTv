@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import Combine
+import MediaPlayer
 
 // MARK: - Modèle du lecteur (AVPlayer, reprise, vitesse par série, minuterie, passer le générique)
 
@@ -26,7 +27,7 @@ final class PlayerModel: ObservableObject {
     private var subtitleGroup: AVMediaSelectionGroup?
     private var readyObs: NSKeyValueObservation?
 
-    @Published var volume: Float = 1.0 { didSet { player.volume = volume } }
+    @Published var volume: Float = AVAudioSession.sharedInstance().outputVolume { didSet { SystemVolume.set(volume) } }
     @Published var brightness: CGFloat = UIScreen.main.brightness { didSet { UIScreen.main.brightness = brightness } }
     private let originalBrightness = UIScreen.main.brightness
 
@@ -183,6 +184,17 @@ final class PlayerModel: ObservableObject {
     }
 }
 
+/// Volume de l'iPhone (celui des boutons physiques), réglé par un MPVolumeView invisible
+enum SystemVolume {
+    private static let view = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 10, height: 10))
+    static func set(_ v: Float) {
+        if view.superview == nil {
+            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.addSubview(view)
+        }
+        (view.subviews.compactMap { $0 as? UISlider }.first)?.value = min(1, max(0, v))
+    }
+}
+
 func clock(_ s: Double) -> String {
     guard s.isFinite, s >= 0 else { return "0:00" }
     let t = Int(s)
@@ -255,11 +267,37 @@ struct PlayerCover: View {
             Color.clear.contentShape(Rectangle())
                 .onTapGesture(count: 2) { if !locked { m.skip(-10) } }
                 .onTapGesture { toggleUI() }
+                .gesture(brightnessDrag())
             Color.clear.contentShape(Rectangle())
                 .onTapGesture(count: 2) { if !locked { m.skip(10) } }
                 .onTapGesture { toggleUI() }
+                .gesture(volumeDrag())
         }
         .ignoresSafeArea()
+    }
+
+    /// Glisser vers le haut / le bas : moitié gauche = luminosité, moitié droite = volume (une hauteur d'écran ≈ 400 pt = 100 %)
+    @State private var baseB: Double?
+    @State private var baseV: Double?
+    private func brightnessDrag() -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { d in
+                guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
+                if baseB == nil { baseB = Double(m.brightness) }
+                m.brightness = CGFloat(min(1, max(0.02, (baseB ?? 0.5) - Double(d.translation.height) / 400)))
+                wake()
+            }
+            .onEnded { _ in baseB = nil }
+    }
+    private func volumeDrag() -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { d in
+                guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
+                if baseV == nil { baseV = Double(m.volume) }
+                m.volume = Float(min(1, max(0, (baseV ?? 0.5) - Double(d.translation.height) / 400)))
+                wake()
+            }
+            .onEnded { _ in baseV = nil }
     }
 
     private func toggleUI() {
@@ -303,7 +341,8 @@ struct PlayerCover: View {
                 Spacer()
                 SideSlider(icon: "speaker.wave.2.fill", value: Binding(get: { Double(m.volume) }, set: { m.volume = Float($0); wake() }))
             }
-            .padding(.horizontal, 10).padding(.vertical, 150)
+            .frame(maxHeight: 190)
+            .padding(.horizontal, 6)
             if m.canSkipIntro {
                 VStack { Spacer(); HStack { Spacer()
                     Button { m.skipIntro(); wake() } label: {
@@ -485,20 +524,20 @@ struct SideSlider: View {
     let icon: String
     @Binding var value: Double
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Image(systemName: icon).font(.footnote).foregroundStyle(.white)
             GeometryReader { g in
                 ZStack(alignment: .bottom) {
-                    Capsule().fill(Color.white.opacity(0.25))
-                    Capsule().fill(Color.white).frame(height: max(4, g.size.height * CGFloat(value)))
+                    Capsule().fill(Color.white.opacity(0.25)).frame(width: 8)
+                    Capsule().fill(Color.white).frame(width: 8, height: max(8, g.size.height * CGFloat(value)))
                 }
-                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())   // zone tactile de toute la largeur du composant (44 pt)
                 .gesture(DragGesture(minimumDistance: 0).onChanged { d in
                     value = min(1, max(0, 1 - Double(d.location.y / g.size.height)))
                 })
             }
-            .frame(width: 8)
         }
-        .frame(width: 34)
+        .frame(width: 44)
     }
 }

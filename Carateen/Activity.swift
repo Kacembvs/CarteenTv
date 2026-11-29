@@ -3,7 +3,8 @@ import SwiftUI
 /// Avancement des synchronisations (catalogues, etc.) : un titre, une ligne de détail et un pourcentage global
 @MainActor
 final class Activity: ObservableObject {
-    static let shared = Activity()
+    static let shared = Activity()      // synchronisation des catalogues
+    static let episodes = Activity()    // lecture des épisodes d'une série
     @Published var title = ""
     @Published var detail = ""
     @Published var fraction: Double?
@@ -29,7 +30,8 @@ final class Activity: ObservableObject {
 }
 
 struct ActivityBanner: View {
-    @ObservedObject private var a = Activity.shared
+    @ObservedObject private var a: Activity
+    init(_ activity: Activity = .shared) { a = activity }
     var body: some View {
         if a.active {
             VStack(alignment: .leading, spacing: 6) {

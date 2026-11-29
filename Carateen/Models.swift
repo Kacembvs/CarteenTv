@@ -95,6 +95,11 @@ enum Cache {
         guard let d = try? Data(contentsOf: episodesFile(href)) else { return [] }
         return (try? JSONDecoder().decode([Episode].self, from: d)) ?? []
     }
+    /// Âge (en heures) de la liste enregistrée, nil si absente
+    static func episodesAge(_ href: String) -> Double? {
+        guard let d = (try? FileManager.default.attributesOfItem(atPath: episodesFile(href).path))?[.modificationDate] as? Date else { return nil }
+        return Date().timeIntervalSince(d) / 3600
+    }
     static func saveEpisodes(_ eps: [Episode], _ href: String) {
         guard !eps.isEmpty, let d = try? JSONEncoder().encode(eps) else { return }
         try? d.write(to: episodesFile(href), options: .atomic)

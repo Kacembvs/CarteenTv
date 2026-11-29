@@ -413,11 +413,15 @@ enum Scraper {
         if source == .nakanime { return await nakanimeEpisodes(from: url) }
         let b = HiddenBrowser()
         defer { b.close() }
+        await Activity.episodes.sub(0.1, "Ouverture de la page \(source.label)…")
         await b.load(url)
+        await Activity.episodes.sub(0.45, "Page chargée · recherche des épisodes…")
         // On attend qu'au moins un épisode soit réellement présent (la longueur du JSON « [] » ne compte pas)
         let s = await b.poll(source.episodesScript, maxWait: source == .nakanime ? 25 : 12) { json in
             (((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [Any])?.count ?? 0) >= 1
         }
+        let n = ((try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [Any])?.count ?? 0
+        await Activity.episodes.sub(0.95, n > 0 ? "\(n) épisodes trouvés" : "Aucun épisode trouvé")
         guard let d = s.data(using: .utf8), var arr = try? JSONDecoder().decode([Episode].self, from: d) else { return [] }
         if !source.scriptOrdersEpisodes, arr.count > 1, arr.allSatisfy({ $0.number != nil }) {
             arr.sort { ($0.number ?? 0) < ($1.number ?? 0) }
