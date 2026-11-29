@@ -19,6 +19,7 @@ final class PlayerModel: ObservableObject {
     @Published var sleepAtEnd = false       // « à la fin de l'épisode »
     @Published var nextCountdown: Int?      // secondes avant l'épisode suivant (carte « Épisode suivant »)
     @Published var nextCancelled = false
+    @Published var introSkipped = false     // le bouton « Passer le générique » disparaît une fois utilisé
 
     // Pistes détectées dans le flux (rien n'est affiché si le flux n'en propose qu'une)
     @Published var audioOptions: [AVMediaSelectionOption] = []
@@ -161,8 +162,8 @@ final class PlayerModel: ObservableObject {
     func toggle() { playing ? player.pause() : player.play() }
     func seek(to t: Double) { player.seek(to: CMTime(seconds: max(0, min(t, dur > 0 ? dur : t)), preferredTimescale: 600)) }
     func skip(_ d: Double) { seek(to: pos + d) }
-    func skipIntro() { skip(Self.introSkip) }
-    var canSkipIntro: Bool { pos < 240 && dur > 600 }
+    func skipIntro() { introSkipped = true; skip(Self.introSkip) }
+    var canSkipIntro: Bool { !introSkipped && pos < 240 && dur > 600 }
 
     func setRate(_ r: Float) {
         rate = r
