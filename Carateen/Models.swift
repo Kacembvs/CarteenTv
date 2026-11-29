@@ -19,6 +19,19 @@ struct Card: Codable, Identifiable, Hashable {
     }
 }
 
+extension Array where Element == Card {
+    /// Une seule carte par identité : href identique, ou même /anime/<id> pour Nakanime
+    /// (deux cartes de même id dans un ForEach faisaient ouvrir la voisine).
+    func uniqued() -> [Card] {
+        var seen = Set<String>()
+        return filter { c in
+            let key: String
+            if c.source == .nakanime, let i = Nakanime.seriesInfo(c.href)?.id { key = "naka:\(i)" } else { key = c.href }
+            return seen.insert(key).inserted
+        }
+    }
+}
+
 struct Episode: Codable, Identifiable, Hashable {
     var title: String
     var href: String

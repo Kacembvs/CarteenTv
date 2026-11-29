@@ -225,6 +225,7 @@ enum Nakanime {
         }
         let rest = byId.filter { !used.contains($0.key) }.sorted { $0.key > $1.key }.map { $0.value }
         out += rest
+        out = out.uniqued()
         lastLog.append("Total : \(out.count) fiches (dont \(rest.count) issues du sitemap seul)")
         return out
     }

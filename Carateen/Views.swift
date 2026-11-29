@@ -113,8 +113,8 @@ struct CardGrid: View {
     var body: some View {
         let t = AppTheme(rawValue: themeRaw) ?? .netflix
         LazyVGrid(columns: [GridItem(.adaptive(minimum: t.gridMin), spacing: 12)], spacing: 16) {
-            ForEach(cards) { c in
-                NavigationLink(value: c) { PosterCard(card: c) }
+            ForEach(cards.uniqued()) { c in
+                NavigationLink(value: c) { PosterCard(card: c).contentShape(Rectangle()) }
                     .buttonStyle(PressableStyle())
                     .overlay(alignment: .topTrailing) { PlusButton(card: c).padding(6) }
                     .contextMenu { CardMenu(card: c) }
@@ -132,8 +132,8 @@ struct PosterRow: View {
             SectionTitle(text: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
-                    ForEach(cards) { c in
-                        NavigationLink(value: c) { PosterCard(card: c).frame(width: 110) }
+                    ForEach(cards.uniqued()) { c in
+                        NavigationLink(value: c) { PosterCard(card: c).frame(width: 110).contentShape(Rectangle()) }
                             .buttonStyle(PressableStyle())
                             .overlay(alignment: .topTrailing) { PlusButton(card: c).padding(6) }
                             .contextMenu { CardMenu(card: c) }
