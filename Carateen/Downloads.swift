@@ -35,9 +35,24 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             records = r
         }
         prepareFolder()
+        cleanOrphans()
         fileSession = URLSession(configuration: .background(withIdentifier: "tv.carateen.files"), delegate: self, delegateQueue: nil)
         hlsSession = AVAssetDownloadURLSession(configuration: .background(withIdentifier: "tv.carateen.hls"),
                                                assetDownloadDelegate: self, delegateQueue: .main)
+    }
+
+    /// Supprime les fichiers temporaires (nom en UUID) restés d'un téléchargement interrompu : aucun export ne tourne au lancement.
+    private func cleanOrphans() {
+        let fm = FileManager.default
+        let known = Set(records.compactMap { $0.relPath }.map { ($0 as NSString).lastPathComponent })
+        guard let names = try? fm.contentsOfDirectory(atPath: Paths.downloads.path) else { return }
+        for n in names {
+            let base = (n as NSString).deletingPathExtension
+            let looksTemp = base.count == 36 && UUID(uuidString: base) != nil
+            if looksTemp && !known.contains(n) {
+                try? fm.removeItem(at: Paths.downloads.appendingPathComponent(n))
+            }
+        }
     }
 
     /// Crée Documents/Downloads et y dépose un petit fichier,
