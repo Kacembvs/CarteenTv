@@ -492,6 +492,9 @@ enum SourceSelfTest {
         check("Route overlay Nakanime", Nakanime.overlayURL(for: "https://nakanime.tv/anime/404/dragon-ball-z")?.absoluteString
               == "https://nakanime.tv/catalog?overlay=%2Fanime%2F404%2Fdragon-ball-z")
         check("Écran de connexion détecté", Nakanime.isLoginWall("Bon retour. Connecte-toi… MOT DE PASSE Se connecter Créer un compte"))
+        check("Anisama : og:image lue sur la fiche",
+              AnisamaPosters.ogImage(in: "<meta property=\"og:image\" content=\"/uploads/covers/yuyushiki%5B1%5D.jpg\">", base: URL(string: "https://anisama.fr/catalogue/x/")!)
+              == "https://anisama.fr/uploads/covers/yuyushiki%5B1%5D.jpg")
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)

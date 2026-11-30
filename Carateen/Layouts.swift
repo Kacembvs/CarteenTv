@@ -26,6 +26,7 @@ struct HeroBanner: View {
     let card: Card
     let theme: AppTheme
     @ObservedObject private var lib = Library.shared
+    @ObservedObject private var posters = AnisamaPosters.shared
 
     var body: some View {
         let full = theme.fullBleedHero
@@ -34,10 +35,11 @@ struct HeroBanner: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: full ? 460 : 400)
                 .overlay {
-                    AsyncImage(url: URL(string: card.poster ?? "")) { phase in
+                    AsyncImage(url: posters.url(for: card)) { phase in
                         if let i = phase.image { i.resizable().scaledToFill() } else { Rectangle().fill(.quaternary) }
                     }
                 }
+                .task(id: card.href) { await posters.ensure(card) }
                 .clipped()
                 .overlay {
                     LinearGradient(colors: [.clear, theme.bg.opacity(0.6), theme.bg],
@@ -77,6 +79,7 @@ struct HeroBanner: View {
 
 /// Liste compacte (thème TiviMate)
 struct CardList: View {
+    @ObservedObject private var posters = AnisamaPosters.shared
     let cards: [Card]
 
     private func info(_ c: Card) -> String {
@@ -89,7 +92,7 @@ struct CardList: View {
             ForEach(cards.uniqued()) { c in
                 NavigationLink(value: c) {
                     HStack(spacing: 12) {
-                        AsyncImage(url: URL(string: c.poster ?? "")) { phase in
+                        AsyncImage(url: posters.url(for: c)) { phase in
                             if let i = phase.image { i.resizable().scaledToFill() }
                             else { Rectangle().fill(.quaternary) }
                         }
@@ -107,6 +110,7 @@ struct CardList: View {
                 .buttonStyle(.plain)
                 .overlay(alignment: .trailing) { PlusButton(card: c).padding(.trailing, 12) }
                 .contextMenu { CardMenu(card: c) }
+                .task(id: c.href) { await posters.ensure(c) }
                 Divider().padding(.leading, 80)
             }
         }

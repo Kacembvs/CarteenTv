@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Anisama (anisama.fr) : catalogue lu dans le sitemap (/catalogue/<série>/), épisodes lus sur la fiche de la série
 /// (/catalogue/<série>/saison-N/episode-M/vf|vostfr/). Structure déduite de l'adresse d'un épisode : à vérifier avec le diagnostic.
@@ -149,4 +150,62 @@ extension Scripts {
       }));
     })()
     """#
+}
+
+
+/// Affiches Anisama : le nom du fichier est libre (« zero-no-tsukaima[1].jpg », « yuyushiki[1].jpg »…), on le lit donc
+/// dans la balise og:image de chaque fiche, à la demande (cellule visible seulement), puis on le garde.
+@MainActor
+final class AnisamaPosters: ObservableObject {
+    static let shared = AnisamaPosters()
+    @Published private(set) var map: [String: String] = [:]
+    private var inFlight = Set<String>()
+    private var active = 0
+    private var unsaved = 0
+    private var file: URL { Paths.absolute("Library/Caches/anisama.posters.json") }
+
+    init() {
+        if let d = try? Data(contentsOf: file), let m = try? JSONDecoder().decode([String: String].self, from: d) { map = m }
+    }
+
+    /// Affiche connue (lue sur la fiche) sinon, en attendant, la déduction par le nom de la série
+    func url(for c: Card) -> URL? {
+        guard c.source == .anisama else { return URL(string: c.poster ?? "") }
+        return URL(string: map[c.href] ?? c.poster ?? "")
+    }
+
+    static func ogImage(in html: String, base: URL) -> String? {
+        let pats = ["<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']",
+                    "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:image[\"']"]
+        for p in pats {
+            guard let rx = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]),
+                  let m = rx.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+                  let r = Range(m.range(at: 1), in: html) else { continue }
+            let raw = String(html[r]).replacingOccurrences(of: "&amp;", with: "&")
+            return URL(string: raw, relativeTo: base)?.absoluteString
+        }
+        return nil
+    }
+
+    func ensure(_ c: Card) async {
+        guard c.source == .anisama, map[c.href] == nil, !inFlight.contains(c.href), let page = URL(string: c.href) else { return }
+        inFlight.insert(c.href)
+        defer { inFlight.remove(c.href) }
+        while active >= 4 { try? await Task.sleep(nanoseconds: 150_000_000); if Task.isCancelled { return } }
+        active += 1
+        defer { active -= 1 }
+        var req = URLRequest(url: page, timeoutInterval: 15)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: req), !Task.isCancelled,
+              let html = String(data: data.prefix(200_000), encoding: .utf8),
+              let img = Self.ogImage(in: html, base: page) else { return }
+        map[c.href] = img
+        unsaved += 1
+        if unsaved >= 10 { save() }
+    }
+
+    func save() {
+        unsaved = 0
+        if let d = try? JSONEncoder().encode(map) { try? d.write(to: file, options: .atomic) }
+    }
 }
