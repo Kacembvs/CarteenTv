@@ -77,6 +77,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
         save()
     }
+    private func note(_ id: String, _ msg: String) {
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].message = msg }
+        save()
+    }
     private func fail(_ id: String, _ msg: String) {
         if let i = records.firstIndex(where: { $0.id == id }) {
             if records[i].state == .done { return }
@@ -186,9 +190,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                     Task { @MainActor [weak self] in self?.setProgress(id, p * 0.85) }
                 }
                 var finalName = tmpName
+                var convNote: String?
                 if ext == "ts" {
                     // Conversion en MP4 en arrière-plan ; si elle échoue, on garde le .ts
-                    let mp4Name = UUID().uuidString + ".part"
+                    let mp4Name = UUID().uuidString + ".mp4"   // extension réelle : AVFoundation en a besoin pour relire le fichier
                     let mp4 = Paths.downloads.appendingPathComponent(mp4Name)
                     self?.exportPartial[id] = mp4
                     do {
@@ -202,9 +207,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                         try? FileManager.default.removeItem(at: mp4)
                         if Task.isCancelled { throw error }
                         self?.exportPartial[id] = tmp
+                        convNote = "Conversion MP4 impossible : " + error.localizedDescription
                     }
                 }
                 self?.exportDone(id, tmpName: finalName, ext: ext)
+                if let n = convNote { self?.note(id, n) }
             } catch {
                 self?.exportFailed(id, tmp: tmp, error: error)
             }

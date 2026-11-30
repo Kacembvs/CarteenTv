@@ -258,7 +258,7 @@ enum TSRemuxer {
         }
         guard copied == kCMBlockBufferNoErr else { return nil }
         var timing = CMSampleTimingInfo(
-            duration: s.isVideo ? CMTime.invalid : CMTime(value: s.dur, timescale: 90000),
+            duration: CMTime(value: max(s.dur, 1), timescale: 90000),
             presentationTimeStamp: CMTime(value: s.pts - base, timescale: 90000),
             decodeTimeStamp: CMTime(value: s.dts - base, timescale: 90000))
         var size = n
@@ -326,15 +326,25 @@ enum TSRemuxer {
         var aq: [CMSampleBuffer] = []
         let base: Int64 = min(firstV ?? Int64.max, firstA ?? Int64.max)
 
-        func enqueue(_ samples: [TSSample]) {
+        // Une image vidéo n'est émise qu'à l'arrivée de la suivante : sa durée est l'écart entre les deux
+        var heldV: TSSample?
+        var lastVDur: Int64 = 3003
+        func emitVideo(_ v: TSSample, next: TSSample?) {
+            var x = v
+            if let n = next, n.dts > v.dts { x.dur = n.dts - v.dts; lastVDur = x.dur } else { x.dur = lastVDur }
+            if let sb = buffer(x, vfd, base: base) { vq.append(sb) }
+        }
+        func enqueue(_ samples: [TSSample], last: Bool = false) {
             for s in samples {
                 if s.pts < base || s.dts < base { continue }      // avant le premier instant commun : ignoré
                 if s.isVideo {
-                    if let sb = buffer(s, vfd, base: base) { vq.append(sb) }
+                    if let h = heldV { emitVideo(h, next: s) }
+                    heldV = s
                 } else if let afd = afd, let sb = buffer(s, afd, base: base) {
                     aq.append(sb)
                 }
             }
+            if last, let h = heldV { emitVideo(h, next: nil); heldV = nil }
         }
         func drain() {
             while let b = vq.first, vIn.isReadyForMoreMediaData {
@@ -371,7 +381,7 @@ enum TSRemuxer {
             try await wait { vq.count < 4000 && aq.count < 4000 }
             progress(min(Double(done) / total, 1))
         }
-        enqueue(demux.finish())
+        enqueue(demux.finish(), last: true)
         try await wait { vq.isEmpty && aq.isEmpty }
         vIn.markAsFinished()
         aIn?.markAsFinished()

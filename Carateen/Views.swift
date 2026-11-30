@@ -1147,6 +1147,9 @@ struct DownloadsView: View {
                             case .done:
                                 Label("Disponible hors-ligne",
                                       systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                                if let m = r.message {
+                                    Text(m).font(.caption2).foregroundStyle(.orange)
+                                }
                             }
                         }
                     }
