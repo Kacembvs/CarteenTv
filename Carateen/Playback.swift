@@ -17,12 +17,15 @@ final class Playback: ObservableObject {
 
     func play(_ ep: Episode, in show: Card, queue: [Episode] = [], using forced: PlayerPref? = nil) async {
         guard let page = URL(string: ep.href) else { return }
-        self.queue = queue
+        // Lancé depuis « Reprendre » / l'historique : pas de liste passée → on reprend celle enregistrée pour la série
+        // (sans elle, ni carte « Épisode suivant » ni enchaînement automatique)
+        let q = queue.isEmpty ? Cache.episodes(show.href) : queue
+        self.queue = q
         self.queueShow = show
         // Nakanime : le lecteur est un cadre externe (Vidmoly). On n'extrait aucun flux : la page de l'épisode
         // s'ouvre dans le navigateur intégré (Safari), où le lecteur du site fonctionne normalement.
         if Source.of(ep.href).playsInBrowser {
-            site = SiteSession(url: page, title: show.title, episodes: queue, cacheKey: show.href,
+            site = SiteSession(url: page, title: show.title, episodes: q, cacheKey: show.href,
                                showHref: show.href, poster: show.poster)
             return
         }
