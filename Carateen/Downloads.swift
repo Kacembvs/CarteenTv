@@ -160,7 +160,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             finalName = tmpName
         }
         let rel = "Documents/Downloads/" + finalName
-        let mode = UserDefaults.standard.string(forKey: "dlsize") ?? "720"
+        let mode = UserDefaults.standard.string(forKey: "dlsize") ?? "orig"
         guard ext == "mp4", let preset = Compressor.preset(for: mode) else { finish(id, rel: rel); return }
         shrink(id, rel: rel, preset: preset)
     }
@@ -261,7 +261,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                 }
                 var finalName = tmpName
                 var convNote: String?
-                if ext == "ts" {
+                if ext == "ts", (UserDefaults.standard.string(forKey: "dlformat") ?? "ts") == "mp4" {
                     // Conversion en MP4 en arrière-plan ; si elle échoue, on garde le .ts
                     let mp4Name = UUID().uuidString + ".mp4"   // extension réelle : AVFoundation en a besoin pour relire le fichier
                     let mp4 = Paths.downloads.appendingPathComponent(mp4Name)

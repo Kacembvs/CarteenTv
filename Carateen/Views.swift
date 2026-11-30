@@ -1202,7 +1202,8 @@ struct SettingsView: View {
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
     @AppStorage("anisama.catalog") private var anisamaCatalog = "vf"
     @AppStorage("dlfile") private var dlFile = false
-    @AppStorage("dlsize") private var dlSize = "720"
+    @AppStorage("dlsize") private var dlSize = "orig"
+    @AppStorage("dlformat") private var dlFormat = "ts"
     @State private var testURL = ""
     @State private var report = ""
     @State private var busy = false
@@ -1278,14 +1279,20 @@ struct SettingsView: View {
                 Section("Téléchargements") {
                     Toggle("Fichiers pour USB / PC / TV", isOn: $dlFile)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
-                    Picker("Taille des épisodes", selection: $dlSize) {
+                    Picker("Format des fichiers", selection: $dlFormat) {
+                        Text("TS (stable)").tag("ts")
+                        Text("MP4 (expérimental)").tag("mp4")
+                    }
+                    Text("TS : le flux est enregistré tel quel, sans conversion (qualité d'origine, lisible avec VLC). MP4 : conversion en fin de téléchargement, encore expérimentale (peut saccader). S'applique aux nouveaux téléchargements.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Picker("Taille des .mp4", selection: $dlSize) {
+                        Text("Originale").tag("orig")
                         Text("Réduite (720p)").tag("720")
                         Text("Très réduite (540p)").tag("540")
-                        Text("Originale (fichier le plus gros)").tag("orig")
                     }
-                    Text("Les .mp4 téléchargés sont réencodés à une résolution plus basse à la fin du téléchargement (quelques minutes, avec l'app ouverte). Si le gain est trop faible, le fichier d'origine est gardé. S'applique aux nouveaux téléchargements.")
+                    Text("Ne concerne que les fichiers .mp4 (directs ou convertis) : réencodage à une résolution plus basse, qui peut dégrader l'image. Originale = aucun réencodage.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("Activé : les épisodes sont enregistrés en un seul fichier, converti en .mp4 à la fin du téléchargement (si la conversion échoue, le .ts est conservé) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
+                    Text("Activé : les épisodes sont enregistrés en un seul fichier, dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 ParentalSection()
