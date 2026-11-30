@@ -35,9 +35,24 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             records = r
         }
         prepareFolder()
+        cleanOrphans()
         fileSession = URLSession(configuration: .background(withIdentifier: "tv.carateen.files"), delegate: self, delegateQueue: nil)
         hlsSession = AVAssetDownloadURLSession(configuration: .background(withIdentifier: "tv.carateen.hls"),
                                                assetDownloadDelegate: self, delegateQueue: .main)
+    }
+
+    /// Supprime les fichiers temporaires (nom en UUID) restés d'un téléchargement interrompu : aucun export ne tourne au lancement.
+    private func cleanOrphans() {
+        let fm = FileManager.default
+        let known = Set(records.compactMap { $0.relPath }.map { ($0 as NSString).lastPathComponent })
+        guard let names = try? fm.contentsOfDirectory(atPath: Paths.downloads.path) else { return }
+        for n in names {
+            let base = (n as NSString).deletingPathExtension
+            let looksTemp = base.count == 36 && UUID(uuidString: base) != nil
+            if looksTemp && !known.contains(n) {
+                try? fm.removeItem(at: Paths.downloads.appendingPathComponent(n))
+            }
+        }
     }
 
     /// Crée Documents/Downloads et y dépose un petit fichier,
@@ -75,6 +90,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         if let i = records.firstIndex(where: { $0.id == id }) {
             records[i].state = .done; records[i].progress = 1; records[i].relPath = rel; records[i].message = nil
         }
+        save()
+    }
+    private func note(_ id: String, _ msg: String) {
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].message = msg }
         save()
     }
     private func fail(_ id: String, _ msg: String) {
@@ -186,9 +205,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                     Task { @MainActor [weak self] in self?.setProgress(id, p * 0.85) }
                 }
                 var finalName = tmpName
+                var convNote: String?
                 if ext == "ts" {
                     // Conversion en MP4 en arrière-plan ; si elle échoue, on garde le .ts
-                    let mp4Name = UUID().uuidString + ".part"
+                    let mp4Name = UUID().uuidString + ".mp4"   // extension réelle : AVFoundation en a besoin pour relire le fichier
                     let mp4 = Paths.downloads.appendingPathComponent(mp4Name)
                     self?.exportPartial[id] = mp4
                     do {
@@ -202,9 +222,11 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
                         try? FileManager.default.removeItem(at: mp4)
                         if Task.isCancelled { throw error }
                         self?.exportPartial[id] = tmp
+                        convNote = "Conversion MP4 impossible : " + error.localizedDescription
                     }
                 }
                 self?.exportDone(id, tmpName: finalName, ext: ext)
+                if let n = convNote { self?.note(id, n) }
             } catch {
                 self?.exportFailed(id, tmp: tmp, error: error)
             }
