@@ -182,10 +182,29 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         exportPartial[id] = tmp
         exportTasks[id] = Task { [weak self] in
             do {
-                let ext = try await exporter.export(from: url, to: tmp) { p in
-                    Task { @MainActor [weak self] in self?.setProgress(id, p) }
+                var ext = try await exporter.export(from: url, to: tmp) { p in
+                    Task { @MainActor [weak self] in self?.setProgress(id, p * 0.85) }
                 }
-                self?.exportDone(id, tmpName: tmpName, ext: ext)
+                var finalName = tmpName
+                if ext == "ts" {
+                    // Conversion en MP4 en arrière-plan ; si elle échoue, on garde le .ts
+                    let mp4Name = UUID().uuidString + ".part"
+                    let mp4 = Paths.downloads.appendingPathComponent(mp4Name)
+                    self?.exportPartial[id] = mp4
+                    do {
+                        try await TSRemuxer.convert(ts: tmp, to: mp4) { p in
+                            Task { @MainActor [weak self] in self?.setProgress(id, 0.85 + p * 0.15) }
+                        }
+                        try? FileManager.default.removeItem(at: tmp)
+                        finalName = mp4Name
+                        ext = "mp4"
+                    } catch {
+                        try? FileManager.default.removeItem(at: mp4)
+                        if Task.isCancelled { throw error }
+                        self?.exportPartial[id] = tmp
+                    }
+                }
+                self?.exportDone(id, tmpName: finalName, ext: ext)
             } catch {
                 self?.exportFailed(id, tmp: tmp, error: error)
             }

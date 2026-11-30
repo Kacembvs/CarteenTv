@@ -1266,7 +1266,7 @@ struct SettingsView: View {
                 Section("Téléchargements") {
                     Toggle("Fichiers pour USB / PC / TV", isOn: $dlFile)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
-                    Text("Activé : les épisodes sont enregistrés en un seul fichier (.ts ou .mp4) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
+                    Text("Activé : les épisodes sont enregistrés en un seul fichier, converti en .mp4 à la fin du téléchargement (si la conversion échoue, le .ts est conservé) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 ParentalSection()
