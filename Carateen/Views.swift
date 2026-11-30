@@ -542,7 +542,16 @@ struct ShowView: View {
             if info[s.key] == nil { order.append(s.key); info[s.key] = (s.label, 0) }
             info[s.key]!.1 += 1
         }
-        return order.map { ($0, info[$0]!.0, info[$0]!.1) }
+        // Saisons numérotées dans l'ordre (0, 1, 2…), puis film, puis OAV ; sagas nommées : ordre de la liste
+        func rank(_ i: Int, _ k: String) -> Int {
+            let d = k.filter(\.isNumber)
+            if (k.hasPrefix("saison-") || k.hasPrefix("s")) && !d.isEmpty && k.dropFirst(k.hasPrefix("saison-") ? 7 : 1).allSatisfy(\.isNumber) { return Int(d) ?? 500 }
+            if k.hasPrefix("film") { return 1000 }
+            if ["oav", "ova", "oad"].contains(k) { return 1001 }
+            return 500 + i
+        }
+        let sorted = order.enumerated().sorted { (rank($0.offset, $0.element), $0.offset) < (rank($1.offset, $1.element), $1.offset) }.map(\.element)
+        return sorted.map { ($0, info[$0]!.0, info[$0]!.1) }
     }
     private var activeSeason: String? {
         let all = seasons
