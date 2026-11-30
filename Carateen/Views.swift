@@ -1197,6 +1197,7 @@ struct SettingsView: View {
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
     @AppStorage("anisama.catalog") private var anisamaCatalog = "vf"
     @AppStorage("dlfile") private var dlFile = false
+    @AppStorage("dlsize") private var dlSize = "720"
     @State private var testURL = ""
     @State private var report = ""
     @State private var busy = false
@@ -1272,6 +1273,13 @@ struct SettingsView: View {
                 Section("Téléchargements") {
                     Toggle("Fichiers pour USB / PC / TV", isOn: $dlFile)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
+                    Picker("Taille des épisodes", selection: $dlSize) {
+                        Text("Réduite (720p)").tag("720")
+                        Text("Très réduite (540p)").tag("540")
+                        Text("Originale (fichier le plus gros)").tag("orig")
+                    }
+                    Text("Les .mp4 téléchargés sont réencodés à une résolution plus basse à la fin du téléchargement (quelques minutes, avec l'app ouverte). Si le gain est trop faible, le fichier d'origine est gardé. S'applique aux nouveaux téléchargements.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Text("Activé : les épisodes sont enregistrés en un seul fichier, converti en .mp4 à la fin du téléchargement (si la conversion échoue, le .ts est conservé) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
