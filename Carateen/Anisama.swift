@@ -161,7 +161,7 @@ final class AnisamaPosters: ObservableObject {
     private(set) var map: [String: String] = [:]
     /// Langues vues sur la fiche : "vf" (au moins un épisode VF), "vostfr" (uniquement VOSTFR)
     private(set) var langs: [String: String] = [:]
-    private var langFile: URL { Paths.absolute("Library/Caches/anisama.langs.json") }
+    private var langFile: URL { Paths.absolute("Library/Caches/anisama.langs2.json") }
     private var inFlight = Set<String>()
     private var active = 0
     private var unsaved = 0
@@ -174,16 +174,19 @@ final class AnisamaPosters: ObservableObject {
 
     /// « VF d'abord » : masque les séries dont on sait qu'elles n'existent qu'en VOSTFR (les inconnues restent visibles)
     func visible(_ cards: [Card]) -> [Card] {
-        guard UserDefaults.standard.object(forKey: "anisama.vfOnly") as? Bool ?? true else { return cards }
-        return cards.filter { !($0.source == .anisama && langs[$0.href] == "vostfr") }
+        let mode = UserDefaults.standard.string(forKey: "anisama.catalog") ?? "vf"   // all | vf | vostfr
+        guard mode != "all" else { return cards }
+        let hidden = mode == "vf" ? "vostfr" : "vf"   // série connue uniquement dans l'autre langue
+        return cards.filter { !($0.source == .anisama && langs[$0.href] == hidden) }
     }
 
     /// VF si un lien d'épisode /vf/ existe sur la fiche, VOSTFR seulement s'il n'y a que du /vostfr/
     nonisolated static func langs(in html: String) -> String? {
         let low = html.lowercased()
-        if low.contains("/vf/") || low.contains("/vf\"") { return "vf" }
-        if low.contains("/vostfr/") { return "vostfr" }
-        return nil
+        let vf = low.contains("/vf/") || low.contains("/vf\"")
+        let vo = low.contains("/vostfr/")
+        if vf && vo { return "both" }
+        return vf ? "vf" : (vo ? "vostfr" : nil)
     }
 
     /// Affiche lue sur la fiche (nil tant qu'elle n'est pas connue : pas de devinette qui clignote)

@@ -1169,7 +1169,7 @@ struct SettingsView: View {
     @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("introLen") private var introLen = 85
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
-    @AppStorage("anisama.vfOnly") private var anisamaVfOnly = true
+    @AppStorage("anisama.catalog") private var anisamaCatalog = "vf"
     @AppStorage("dlfile") private var dlFile = false
     @State private var testURL = ""
     @State private var report = ""
@@ -1233,9 +1233,12 @@ struct SettingsView: View {
                         Text("VF (sinon VOSTFR)").tag("vf")
                         Text("VOSTFR (sinon VF)").tag("vostfr")
                     }
-                    Toggle("Masquer les séries VOSTFR seulement", isOn: $anisamaVfOnly)
-                        .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
-                    Text("Le catalogue ne dit pas la langue : elle est lue sur la fiche de chaque série au fil du défilement. Les séries pas encore vérifiées restent visibles.")
+                    Picker("Catalogue Anisama", selection: $anisamaCatalog) {
+                        Text("Séries en français (VF)").tag("vf")
+                        Text("Séries en VOSTFR").tag("vostfr")
+                        Text("Tout afficher").tag("all")
+                    }
+                    Text("Le catalogue ne dit pas la langue : elle est lue sur la fiche de chaque série au fil du défilement. Les séries pas encore vérifiées restent visibles. Une série disponible dans les deux langues est toujours affichée.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("VLC et Outplayer reçoivent le lien direct de la vidéo. Le lecteur intégré envoie en plus le Referer du site et enchaîne les épisodes.")
                         .font(.footnote).foregroundStyle(.secondary)

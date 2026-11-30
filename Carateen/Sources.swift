@@ -500,7 +500,8 @@ enum SourceSelfTest {
               == ["https://anisama.fr/uploads/covers/zero%20no%5B1%5D.jpg"])
         check("Anisama : langue lue sur la fiche",
               AnisamaPosters.langs(in: "<a href=\"/catalogue/x/saison-1/episode-1/vostfr/\">") == "vostfr"
-              && AnisamaPosters.langs(in: "<a href=\"/catalogue/x/saison-1/episode-1/vf/\">") == "vf")
+              && AnisamaPosters.langs(in: "<a href=\"/catalogue/x/saison-1/episode-1/vf/\">") == "vf"
+              && AnisamaPosters.langs(in: "/episode-1/vf/ /episode-1/vostfr/") == "both")
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
