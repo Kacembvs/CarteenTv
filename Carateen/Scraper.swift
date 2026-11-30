@@ -249,7 +249,9 @@ final class HiddenBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         let ucc = WKUserContentController()
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
-        cfg.mediaTypesRequiringUserActionForPlayback = []
+        // Lecture automatique permise seulement SANS son : une vidéo muette n'active pas la session audio, donc iOS
+        // n'ouvre pas son panneau « Carateen / sortie audio » (WebKit le demande pour toute vidéo longue avec du son)
+        cfg.mediaTypesRequiringUserActionForPlayback = .audio
         cfg.allowsAirPlayForMediaPlayback = false      // jamais de sélecteur de sortie audio déclenché par la page cachée
         cfg.userContentController = ucc
         self.ucc = ucc
@@ -513,6 +515,7 @@ enum Scraper {
             waited += 0.5
             lastCandidates = b.sniffed.map { $0.url }
             lastFrames = b.frames
+            if !b.sniffed.isEmpty { b.web.pauseAllMediaPlayback { } }   // flux repéré : la page cachée n'a plus à lire quoi que ce soit
 
             // Chaque nouveau lien est testé : on garde le premier que AVPlayer sait lire et qui dure ≥ 1 min (écarte pubs et extraits)
             let fresh = b.sniffed.filter { !checked.contains($0.url) }
@@ -588,6 +591,16 @@ extension Scripts {
     static let muteMedia = #"""
     (function () {
       try {
+        function mute(el) { try { el.muted = true; el.defaultMuted = true; el.setAttribute('muted', ''); el.volume = 0; } catch (x) {} }
+        new MutationObserver(function (ms) {
+          ms.forEach(function (m) { m.addedNodes.forEach(function (n) {
+            if (n.nodeType !== 1) return;
+            if (n.matches && n.matches('video,audio')) mute(n);
+            if (n.querySelectorAll) n.querySelectorAll('video,audio').forEach(mute);
+          }); });
+        }).observe(document, { childList: true, subtree: true });
+        var origCreate = document.createElement;
+        document.createElement = function (t) { var el = origCreate.apply(document, arguments); if (/^(video|audio)$/i.test(t)) mute(el); return el; };
         var P = HTMLMediaElement.prototype, orig = P.play;
         P.play = function () { try { this.muted = true; this.volume = 0; } catch (e) {} return orig.apply(this, arguments); };
         document.addEventListener('play', function (e) { try { e.target.muted = true; e.target.volume = 0; } catch (x) {} }, true);
