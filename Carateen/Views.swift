@@ -1,5 +1,6 @@
 import SwiftUI
 import SafariServices
+import AVFoundation
 
 // MARK: - Petits composants
 
@@ -1109,6 +1110,8 @@ struct ListDetailView: View {
 
 struct DownloadsView: View {
     @ObservedObject private var dm = DownloadManager.shared
+    @State private var chooser: DLRecord?
+    @State private var shareURL: URL?
     var body: some View {
         NavigationStack {
             List {
@@ -1118,8 +1121,13 @@ struct DownloadsView: View {
                 ForEach(dm.records) { r in
                     Button {
                         if r.state == .done {
-                            if (r.relPath ?? "").hasSuffix(".ts") {
-                                Playback.shared.error = "Ce fichier .ts est dans Fichiers → Carateen → Downloads. Ouvre-le avec VLC."
+                            guard let rel = r.relPath else { return }
+                            if rel.hasSuffix(".ts") {
+                                // lecteur intégré d'abord ; s'il ne sait pas lire ce .ts, on propose une autre app
+                                Task {
+                                    let ok = (try? await AVURLAsset(url: Paths.absolute(rel)).load(.isPlayable)) ?? false
+                                    if ok { Playback.shared.playLocal(r) } else { chooser = r }
+                                }
                             } else {
                                 Playback.shared.playLocal(r)
                             }
@@ -1137,7 +1145,7 @@ struct DownloadsView: View {
                                 }
                             case .failed: Text(r.message ?? "Échec").font(.caption).foregroundStyle(.red)
                             case .done:
-                                Label((r.relPath ?? "").hasSuffix(".ts") ? "Fichier .ts (dans Fichiers)" : "Disponible hors-ligne",
+                                Label("Disponible hors-ligne",
                                       systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
                             }
                         }
@@ -1151,6 +1159,18 @@ struct DownloadsView: View {
             .listStyle(.plain)
             .themed()
             .navigationTitle("Hors-ligne")
+            .confirmationDialog("Le lecteur intégré ne lit pas ce fichier", isPresented: Binding(get: { chooser != nil }, set: { if !$0 { chooser = nil } }), titleVisibility: .visible) {
+                Button("Ouvrir avec VLC, Outplayer…") {
+                    if let rel = chooser?.relPath { shareURL = Paths.absolute(rel) }
+                    chooser = nil
+                }
+                Button("Annuler", role: .cancel) { chooser = nil }
+            } message: {
+                Text("Choisis une application (VLC, Outplayer…) : le fichier lui est transmis directement.")
+            }
+            .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { if $0 == nil { shareURL = nil } })) { item in
+                ActivityView(items: [item.url]).ignoresSafeArea()
+            }
         }
     }
 }
@@ -1246,7 +1266,7 @@ struct SettingsView: View {
                 Section("Téléchargements") {
                     Toggle("Fichiers pour USB / PC / TV", isOn: $dlFile)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
-                    Text("Activé : les épisodes sont enregistrés en un seul fichier (.ts ou .mp4) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Ces fichiers .ts ne se lisent pas dans le lecteur intégré : ouvre-les depuis Fichiers avec VLC. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
+                    Text("Activé : les épisodes sont enregistrés en un seul fichier (.ts ou .mp4) dans Fichiers → Carateen → Downloads, lisibles sur PC, TV ou clé USB (VLC). Garde l'app ouverte pendant le téléchargement. Si le lecteur intégré ne sait pas lire un .ts, l'app te propose de l'ouvrir dans VLC ou une autre app. Désactivé : téléchargement dans l'app, lisible dans Hors-ligne uniquement.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 ParentalSection()
@@ -1352,4 +1372,19 @@ struct SettingsView: View {
             busy = false
         }
     }
+}
+
+
+struct ShareItem: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// Feuille « Ouvrir avec… » d'iOS (VLC, Outplayer, Fichiers…)
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
