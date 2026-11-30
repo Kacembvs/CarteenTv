@@ -171,21 +171,49 @@ final class AnisamaPosters: ObservableObject {
     /// Affiche connue (lue sur la fiche) sinon, en attendant, la déduction par le nom de la série
     func url(for c: Card) -> URL? {
         guard c.source == .anisama else { return URL(string: c.poster ?? "") }
-        return URL(string: map[c.href] ?? c.poster ?? "")
+        if let known = map[c.href] { return URL(string: known) }
+        guard let g = c.poster, let base = URL(string: c.href) else { return nil }
+        return URL(string: Self.clean(g, base: base) ?? g)
     }
 
-    static func ogImage(in html: String, base: URL) -> String? {
-        let pats = ["<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']",
-                    "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:image[\"']"]
-        for p in pats {
-            guard let rx = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]),
-                  let m = rx.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-                  let r = Range(m.range(at: 1), in: html) else { continue }
-            let raw = String(html[r]).replacingOccurrences(of: "&amp;", with: "&")
-            return URL(string: raw, relativeTo: base)?.absoluteString
-        }
-        return nil
+    /// Rend une URL d'image valide : « [1] », espaces ou accents bruts dans le nom de fichier font échouer URL(string:)
+    static func clean(_ raw: String, base: URL) -> String? {
+        var r = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "&amp;", with: "&")
+        if r.hasPrefix("//") { r = "https:" + r }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.insert(charactersIn: "%:?&=#")   // le « % » existant reste tel quel
+        allowed.remove(charactersIn: "[]")
+        guard let enc = r.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: enc, relativeTo: base)?.absoluteString
     }
+
+    /// Toutes les images candidates de la fiche, la plus probable en premier :
+    /// fichier de /uploads/covers/ (src, data-src, srcset, CSS), puis og:image / twitter:image
+    static func candidates(in html: String, base: URL) -> [String] {
+        func all(_ p: String) -> [String] {
+            guard let rx = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]) else { return [] }
+            return rx.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap {
+                Range($0.range(at: 1), in: html).map { String(html[$0]) }
+            }
+        }
+        var raw: [String] = []
+        raw += all("(?:src|data-src|data-lazy-src|href|content)=[\"']([^\"']*/uploads/covers/[^\"']+)[\"']")
+        raw += all("srcset=[\"']([^\"' ,]*/uploads/covers/[^\"' ,]+)")
+        raw += all("url\\([\"']?([^)\"']*/uploads/covers/[^)\"']+)")
+        raw += all("<meta[^>]+(?:property|name)=[\"'](?:og|twitter):image(?::src)?[\"'][^>]+content=[\"']([^\"']+)[\"']")
+        raw += all("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:property|name)=[\"'](?:og|twitter):image[\"']")
+        var seen = Set<String>(), out: [String] = []
+        for r in raw {
+            guard let u = clean(r, base: base), seen.insert(u).inserted else { continue }
+            // un logo ou une image par défaut du site n'est pas une affiche
+            let low = u.lowercased()
+            if low.contains("logo") || low.contains("favicon") || low.contains("default") { continue }
+            out.append(u)
+        }
+        return out
+    }
+
+    static func ogImage(in html: String, base: URL) -> String? { candidates(in: html, base: base).first }
 
     func ensure(_ c: Card) async {
         guard c.source == .anisama, map[c.href] == nil, !inFlight.contains(c.href), let page = URL(string: c.href) else { return }
@@ -196,9 +224,20 @@ final class AnisamaPosters: ObservableObject {
         defer { active -= 1 }
         var req = URLRequest(url: page, timeoutInterval: 15)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await URLSession.shared.data(for: req), !Task.isCancelled,
-              let html = String(data: data.prefix(200_000), encoding: .utf8),
-              let img = Self.ogImage(in: html, base: page) else { return }
+        guard let (data, _) = try? await URLSession.shared.data(for: req), !Task.isCancelled else { return }
+        let html = String(decoding: data.prefix(400_000), as: UTF8.self)
+        var chosen: String?
+        for cand in Self.candidates(in: html, base: page).prefix(4) {
+            guard let u = URL(string: cand) else { continue }
+            var r = URLRequest(url: u, timeoutInterval: 10)
+            r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            if let (_, resp) = try? await URLSession.shared.data(for: r), let h = resp as? HTTPURLResponse,
+               (200..<300).contains(h.statusCode), (h.value(forHTTPHeaderField: "Content-Type") ?? "image").hasPrefix("image") {
+                chosen = cand; break
+            }
+        }
+        guard let img = chosen else { return }
         map[c.href] = img
         unsaved += 1
         if unsaved >= 10 { save() }

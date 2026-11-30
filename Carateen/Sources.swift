@@ -495,6 +495,9 @@ enum SourceSelfTest {
         check("Anisama : og:image lue sur la fiche",
               AnisamaPosters.ogImage(in: "<meta property=\"og:image\" content=\"/uploads/covers/yuyushiki%5B1%5D.jpg\">", base: URL(string: "https://anisama.fr/catalogue/x/")!)
               == "https://anisama.fr/uploads/covers/yuyushiki%5B1%5D.jpg")
+        check("Anisama : nom de fichier avec crochets encodé",
+              AnisamaPosters.candidates(in: "<img src=\"/uploads/covers/zero no[1].jpg\"><meta property=\"og:image\" content=\"https://anisama.fr/logo.png\">", base: URL(string: "https://anisama.fr/catalogue/x/")!)
+              == ["https://anisama.fr/uploads/covers/zero%20no%5B1%5D.jpg"])
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
