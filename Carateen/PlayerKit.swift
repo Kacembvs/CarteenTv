@@ -209,16 +209,20 @@ final class PlayerModel: ObservableObject {
 /// Volume de l'iPhone (celui des boutons physiques), réglé par un MPVolumeView invisible
 enum SystemVolume {
     private static let view: MPVolumeView = {
-        let v = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 10, height: 10))
+        let v = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
         v.showsRouteButton = false      // pas de panneau de sortie audio (AirPlay) sur un toucher
         v.alpha = 0.01
         v.isUserInteractionEnabled = false
         return v
     }()
-    static func set(_ v: Float) {
+    /// Un MPVolumeView présent à l'écran empêche iOS d'afficher son panneau de volume / sortie audio par-dessus le lecteur
+    static func attach() {
         if view.superview == nil {
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.addSubview(view)
         }
+    }
+    static func set(_ v: Float) {
+        attach()
         (view.subviews.compactMap { $0 as? UISlider }.first)?.value = min(1, max(0, v))
     }
 }
@@ -285,7 +289,7 @@ struct PlayerCover: View {
             if showList { episodePanel.transition(.move(edge: .trailing)) }
         }
         .statusBarHidden(true)
-        .onAppear { wake() }
+        .onAppear { wake(); SystemVolume.attach() }
         .onDisappear { m.stop(); Orientation.set(.portrait) }
         .animation(.easeInOut(duration: 0.2), value: showUI)
         .animation(.easeInOut(duration: 0.15), value: adjusting)
@@ -399,7 +403,7 @@ struct PlayerCover: View {
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .background(theme.accent, in: Capsule()).foregroundStyle(theme.onAccent)
                     }
-                    .padding(.trailing, 20).padding(.bottom, 96)
+                    .padding(.trailing, 20).padding(.bottom, 150)
                 } }
             }
         }
