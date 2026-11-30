@@ -179,7 +179,7 @@ final class AnisamaPosters: ObservableObject {
     }
 
     /// VF si un lien d'épisode /vf/ existe sur la fiche, VOSTFR seulement s'il n'y a que du /vostfr/
-    static func langs(in html: String) -> String? {
+    nonisolated static func langs(in html: String) -> String? {
         let low = html.lowercased()
         if low.contains("/vf/") || low.contains("/vf\"") { return "vf" }
         if low.contains("/vostfr/") { return "vostfr" }
@@ -195,7 +195,7 @@ final class AnisamaPosters: ObservableObject {
     }
 
     /// Rend une URL d'image valide : « [1] », espaces ou accents bruts dans le nom de fichier font échouer URL(string:)
-    static func clean(_ raw: String, base: URL) -> String? {
+    nonisolated static func clean(_ raw: String, base: URL) -> String? {
         var r = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "&amp;", with: "&")
         if r.hasPrefix("//") { r = "https:" + r }
         var allowed = CharacterSet.urlPathAllowed
@@ -207,7 +207,7 @@ final class AnisamaPosters: ObservableObject {
 
     /// Toutes les images candidates de la fiche, la plus probable en premier :
     /// fichier de /uploads/covers/ (src, data-src, srcset, CSS), puis og:image / twitter:image
-    static func candidates(in html: String, base: URL) -> [String] {
+    nonisolated static func candidates(in html: String, base: URL) -> [String] {
         func all(_ p: String) -> [String] {
             guard let rx = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]) else { return [] }
             return rx.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap {
@@ -231,7 +231,7 @@ final class AnisamaPosters: ObservableObject {
         return out
     }
 
-    static func ogImage(in html: String, base: URL) -> String? { candidates(in: html, base: base).first }
+    nonisolated static func ogImage(in html: String, base: URL) -> String? { candidates(in: html, base: base).first }
 
     func ensure(_ c: Card) async {
         guard c.source == .anisama, map[c.href] == nil || langs[c.href] == nil, !inFlight.contains(c.href), let page = URL(string: c.href) else { return }
