@@ -35,6 +35,8 @@ final class TSDemuxer {
     private(set) var aacFreq = -1
     private(set) var aacChannels = 0
     private var audioNext: Int64?
+    var wantVideo = true
+    var wantAudio = true
 
     static let rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
 
@@ -111,6 +113,7 @@ final class TSDemuxer {
                 e += 5 + esl
             }
         } else if pid == videoPID || pid == audioPID {
+            if (pid == videoPID && !wantVideo) || (pid == audioPID && !wantAudio) { return }
             if pusi {
                 if let p = pes[pid], !p.isEmpty { flush(pid, p, &out) }
                 pes[pid] = Array(buf[off..<end])
@@ -246,7 +249,7 @@ enum TSRemuxer {
         return st == noErr ? fd : nil
     }
 
-    private static func buffer(_ s: TSSample, _ fd: CMFormatDescription, base: Int64) -> CMSampleBuffer? {
+    static func buffer(_ s: TSSample, _ fd: CMFormatDescription, base: Int64) -> CMSampleBuffer? {
         let n = s.data.count
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: n,
@@ -321,70 +324,46 @@ enum TSRemuxer {
         guard writer.startWriting() else { throw TSRemuxError.msg(writer.error?.localizedDescription ?? "Écriture impossible") }
         writer.startSession(atSourceTime: .zero)
 
-        let demux = TSDemuxer()
-        var vq: [CMSampleBuffer] = []
-        var aq: [CMSampleBuffer] = []
-        let base: Int64 = min(firstV ?? Int64.max, firstA ?? Int64.max)
+        let base: Int64 = min(firstV ?? Int64.max, firstA ?? Int64.max)   // instant zéro commun aux deux pistes
+        // Chaque piste a son propre lecteur du fichier : aucune ne dépend de l'autre pour avancer
+        let vp = try Pump(isVideo: true, url: ts, fd: vfd, base: base)
+        var pumps: [(Pump, AVAssetWriterInput)] = [(vp, vIn)]
+        if let afd = afd, let aIn = aIn {
+            let ap = try Pump(isVideo: false, url: ts, fd: afd, base: base)
+            pumps.append((ap, aIn))
+        }
+        defer { for (p, _) in pumps { try? p.fh.close() } }
 
-        // Une image vidéo n'est émise qu'à l'arrivée de la suivante : sa durée est l'écart entre les deux
-        var heldV: TSSample?
-        var lastVDur: Int64 = 3003
-        func emitVideo(_ v: TSSample, next: TSSample?) {
-            var x = v
-            if let n = next, n.dts > v.dts { x.dur = n.dts - v.dts; lastVDur = x.dur } else { x.dur = lastVDur }
-            if let sb = buffer(x, vfd, base: base) { vq.append(sb) }
-        }
-        func enqueue(_ samples: [TSSample], last: Bool = false) {
-            for s in samples {
-                if s.pts < base || s.dts < base { continue }      // avant le premier instant commun : ignoré
-                if s.isVideo {
-                    if let h = heldV { emitVideo(h, next: s) }
-                    heldV = s
-                } else if let afd = afd, let sb = buffer(s, afd, base: base) {
-                    aq.append(sb)
+        var idle = 0
+        while true {
+            try Task.checkCancellation()
+            var moved = false
+            for (p, input) in pumps {
+                try p.fill(limit: 300)
+                while let b = p.queue.first, input.isReadyForMoreMediaData {
+                    if !input.append(b) { throw writer.error ?? TSRemuxError.msg("Écriture refusée") }
+                    p.queue.removeFirst()
+                    p.appended += 1
+                    moved = true
+                }
+                if p.eof && p.queue.isEmpty && !p.closed {
+                    input.markAsFinished()
+                    p.closed = true
+                    moved = true
                 }
             }
-            if last, let h = heldV { emitVideo(h, next: nil); heldV = nil }
-        }
-        func drain() {
-            while let b = vq.first, vIn.isReadyForMoreMediaData {
-                if !vIn.append(b) { break }
-                vq.removeFirst()
-            }
-            if let aIn = aIn {
-                while let b = aq.first, aIn.isReadyForMoreMediaData {
-                    if !aIn.append(b) { break }
-                    aq.removeFirst()
-                }
-            }
-        }
-        func wait(until ok: () -> Bool) async throws {
-            var tries = 0
-            while !ok() {
-                try Task.checkCancellation()
-                drain()
-                if writer.status == .failed { throw writer.error ?? TSRemuxError.msg("Écriture interrompue") }
-                tries += 1
-                if tries > 1500 { throw TSRemuxError.msg("Écriture bloquée") }
+            if writer.status == .failed { throw writer.error ?? TSRemuxError.msg("Écriture interrompue") }
+            if pumps.allSatisfy({ $0.0.closed }) { break }
+            progress(min(Double(vp.bytes) / total, 1))
+            if moved { idle = 0 } else {
+                idle += 1
+                if idle > 1500 { throw TSRemuxError.msg("Écriture bloquée") }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
         }
-
-        let fh = try FileHandle(forReadingFrom: ts)
-        defer { try? fh.close() }
-        var done = 0
-        while let d = try fh.read(upToCount: 1 << 20), !d.isEmpty {
-            try Task.checkCancellation()
-            enqueue(demux.feed(d))
-            done += d.count
-            drain()
-            try await wait { vq.count < 4000 && aq.count < 4000 }
-            progress(min(Double(done) / total, 1))
+        for (p, _) in pumps where p.appended == 0 {
+            throw TSRemuxError.msg(p.isVideo ? "Piste vidéo vide" : "Piste audio vide")
         }
-        enqueue(demux.finish(), last: true)
-        try await wait { vq.isEmpty && aq.isEmpty }
-        vIn.markAsFinished()
-        aIn?.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? TSRemuxError.msg("Conversion échouée") }
 
@@ -394,5 +373,66 @@ enum TSRemuxer {
         let secs = ((try? await asset.load(.duration)).map { CMTimeGetSeconds($0) }) ?? 0
         guard playable, secs > 1 else { throw TSRemuxError.msg("MP4 produit illisible") }
         progress(1)
+    }
+}
+
+
+/// Lit un seul type de piste du fichier .ts et en prépare les échantillons au fur et à mesure
+final class Pump {
+    let isVideo: Bool
+    let fh: FileHandle
+    let demux = TSDemuxer()
+    let fd: CMFormatDescription
+    let base: Int64
+    var queue: [CMSampleBuffer] = []
+    var eof = false
+    var closed = false
+    var appended = 0
+    var bytes = 0
+    private var held: TSSample?
+    private var lastDur: Int64 = 3003
+
+    init(isVideo: Bool, url: URL, fd: CMFormatDescription, base: Int64) throws {
+        self.isVideo = isVideo
+        self.fh = try FileHandle(forReadingFrom: url)
+        self.fd = fd
+        self.base = base
+        demux.wantVideo = isVideo
+        demux.wantAudio = !isVideo
+    }
+
+    func fill(limit: Int) throws {
+        while queue.count < limit, !eof {
+            guard let d = try fh.read(upToCount: 1 << 20), !d.isEmpty else {
+                take(demux.finish(), last: true)
+                eof = true
+                break
+            }
+            bytes += d.count
+            take(demux.feed(d), last: false)
+        }
+    }
+
+    private func take(_ samples: [TSSample], last: Bool) {
+        for s in samples where s.isVideo == isVideo {
+            if s.pts < base || s.dts < base { continue }
+            if isVideo {
+                if let h = held { emit(h, next: s) }
+                held = s
+            } else if let sb = TSRemuxer.buffer(s, fd, base: base) {
+                queue.append(sb)
+            }
+        }
+        if last, let h = held {
+            emit(h, next: nil)
+            held = nil
+        }
+    }
+
+    /// La durée d'une image vidéo est l'écart avec la suivante
+    private func emit(_ v: TSSample, next: TSSample?) {
+        var x = v
+        if let n = next, n.dts > v.dts { x.dur = n.dts - v.dts; lastDur = x.dur } else { x.dur = lastDur }
+        if let sb = TSRemuxer.buffer(x, fd, base: base) { queue.append(sb) }
     }
 }
