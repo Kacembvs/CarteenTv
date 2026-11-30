@@ -111,11 +111,12 @@ struct PosterCard: View {
 
 struct CardGrid: View {
     let cards: [Card]
+    @ObservedObject private var posters = AnisamaPosters.shared
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     var body: some View {
         let t = AppTheme(rawValue: themeRaw) ?? .netflix
         LazyVGrid(columns: [GridItem(.adaptive(minimum: t.gridMin), spacing: 12)], spacing: 16) {
-            ForEach(cards.uniqued()) { c in
+            ForEach(posters.visible(cards.uniqued())) { c in
                 NavigationLink(value: c) { PosterCard(card: c).contentShape(Rectangle()) }
                     .buttonStyle(PressableStyle())
                     .overlay(alignment: .topTrailing) { PlusButton(card: c).padding(6) }
@@ -134,7 +135,7 @@ struct PosterRow: View {
             SectionTitle(text: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
-                    ForEach(cards.uniqued()) { c in
+                    ForEach(AnisamaPosters.shared.visible(cards.uniqued())) { c in
                         NavigationLink(value: c) { PosterCard(card: c).frame(width: 110).contentShape(Rectangle()) }
                             .buttonStyle(PressableStyle())
                             .overlay(alignment: .topTrailing) { PlusButton(card: c).padding(6) }
@@ -1172,6 +1173,7 @@ struct SettingsView: View {
     @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("introLen") private var introLen = 85
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
+    @AppStorage("anisama.vfOnly") private var anisamaVfOnly = true
     @AppStorage("dlfile") private var dlFile = false
     @State private var testURL = ""
     @State private var report = ""
@@ -1235,6 +1237,10 @@ struct SettingsView: View {
                         Text("VF (sinon VOSTFR)").tag("vf")
                         Text("VOSTFR (sinon VF)").tag("vostfr")
                     }
+                    Toggle("Masquer les séries VOSTFR seulement", isOn: $anisamaVfOnly)
+                        .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
+                    Text("Le catalogue ne dit pas la langue : elle est lue sur la fiche de chaque série au fil du défilement. Les séries pas encore vérifiées restent visibles.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Text("VLC et Outplayer reçoivent le lien direct de la vidéo. Le lecteur intégré envoie en plus le Referer du site et enchaîne les épisodes.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }

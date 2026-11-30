@@ -159,6 +159,9 @@ extension Scripts {
 final class AnisamaPosters: ObservableObject {
     static let shared = AnisamaPosters()
     @Published private(set) var map: [String: String] = [:]
+    /// Langues vues sur la fiche : "vf" (au moins un épisode VF), "vostfr" (uniquement VOSTFR)
+    @Published private(set) var langs: [String: String] = [:]
+    private var langFile: URL { Paths.absolute("Library/Caches/anisama.langs.json") }
     private var inFlight = Set<String>()
     private var active = 0
     private var unsaved = 0
@@ -166,6 +169,21 @@ final class AnisamaPosters: ObservableObject {
 
     init() {
         if let d = try? Data(contentsOf: file), let m = try? JSONDecoder().decode([String: String].self, from: d) { map = m }
+        if let d = try? Data(contentsOf: langFile), let m = try? JSONDecoder().decode([String: String].self, from: d) { langs = m }
+    }
+
+    /// « VF d'abord » : masque les séries dont on sait qu'elles n'existent qu'en VOSTFR (les inconnues restent visibles)
+    func visible(_ cards: [Card]) -> [Card] {
+        guard UserDefaults.standard.object(forKey: "anisama.vfOnly") as? Bool ?? true else { return cards }
+        return cards.filter { !($0.source == .anisama && langs[$0.href] == "vostfr") }
+    }
+
+    /// VF si un lien d'épisode /vf/ existe sur la fiche, VOSTFR seulement s'il n'y a que du /vostfr/
+    static func langs(in html: String) -> String? {
+        let low = html.lowercased()
+        if low.contains("/vf/") || low.contains("/vf\"") { return "vf" }
+        if low.contains("/vostfr/") { return "vostfr" }
+        return nil
     }
 
     /// Affiche connue (lue sur la fiche) sinon, en attendant, la déduction par le nom de la série
@@ -216,7 +234,7 @@ final class AnisamaPosters: ObservableObject {
     static func ogImage(in html: String, base: URL) -> String? { candidates(in: html, base: base).first }
 
     func ensure(_ c: Card) async {
-        guard c.source == .anisama, map[c.href] == nil, !inFlight.contains(c.href), let page = URL(string: c.href) else { return }
+        guard c.source == .anisama, map[c.href] == nil || langs[c.href] == nil, !inFlight.contains(c.href), let page = URL(string: c.href) else { return }
         inFlight.insert(c.href)
         defer { inFlight.remove(c.href) }
         while active >= 4 { try? await Task.sleep(nanoseconds: 150_000_000); if Task.isCancelled { return } }
@@ -226,6 +244,11 @@ final class AnisamaPosters: ObservableObject {
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await URLSession.shared.data(for: req), !Task.isCancelled else { return }
         let html = String(decoding: data.prefix(400_000), as: UTF8.self)
+        if langs[c.href] == nil, let l = Self.langs(in: html) {
+            langs[c.href] = l
+            if let d = try? JSONEncoder().encode(langs) { try? d.write(to: langFile, options: .atomic) }
+        }
+        if map[c.href] != nil { return }
         var chosen: String?
         for cand in Self.candidates(in: html, base: page).prefix(4) {
             guard let u = URL(string: cand) else { continue }

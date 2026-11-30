@@ -89,7 +89,7 @@ struct CardList: View {
 
     var body: some View {
         LazyVStack(spacing: 0) {
-            ForEach(cards.uniqued()) { c in
+            ForEach(posters.visible(cards.uniqued())) { c in
                 NavigationLink(value: c) {
                     HStack(spacing: 12) {
                         AsyncImage(url: posters.url(for: c)) { phase in
