@@ -498,6 +498,7 @@ enum SourceSelfTest {
         check("Anisama : sitemap", Anisama.parseSitemap("<urlset><url><loc>https://anisama.fr/catalogue/dragon-ball-z/</loc></url><url><loc>https://anisama.fr/catalogue/x/saison-1/episode-1/vf/</loc></url></urlset>").cards.count == 1)
         check("Anisama : affiche déduite du nom de la série",
               Anisama.withPoster(Card(title: "DBZ", href: "https://anisama.fr/catalogue/dragon-ball-z/")).poster == "https://anisama.fr/uploads/covers/dragon-ball-z.webp")
+        check("Script navigateur caché · coupe-son : syntaxe", jsSyntaxError(Scripts.muteMedia) == nil)
         check("Script Anisama · épisodes : syntaxe", jsSyntaxError(Scripts.anisamaEpisodes) == nil)
         check("Carateen reste Carateen", Source.of("https://carateen.tv/watch/sp/12") == .carateen)
         check("Cartoony reste Cartoony", Source.of("https://cartoony.net/watch/1141") == .cartoony)

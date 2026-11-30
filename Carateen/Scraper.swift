@@ -250,11 +250,15 @@ final class HiddenBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.allowsAirPlayForMediaPlayback = false      // jamais de sélecteur de sortie audio déclenché par la page cachée
         cfg.userContentController = ucc
         self.ucc = ucc
         self.web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 640), configuration: cfg)
         super.init()
         ucc.addUserScript(WKUserScript(source: Scripts.sniffer, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        // Le lecteur de la page cachée démarre tout seul pour qu'on voie le flux : on le coupe (le son et le panneau
+        // « Lecture en cours / sortie audio » d'iOS viennent de là)
+        ucc.addUserScript(WKUserScript(source: Scripts.muteMedia, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         ucc.add(self, name: "sniff")
         web.navigationDelegate = self
         web.alpha = 0.01
@@ -269,6 +273,7 @@ final class HiddenBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandle
 
     func close() {
         HiddenBrowser.live.removeAll { $0 === self }
+        web.setAllMediaPlaybackSuspended(true)
         web.stopLoading()
         web.load(URLRequest(url: URL(string: "about:blank")!))
         ucc.removeScriptMessageHandler(forName: "sniff")
@@ -575,4 +580,19 @@ enum Scraper {
         try? await Task.sleep(nanoseconds: 6_000_000_000)
         return ((try? await b.web.evaluateJavaScript("document.documentElement.outerHTML")) as? String) ?? ""
     }
+}
+
+
+extension Scripts {
+    /// Coupe le son de tout élément audio / vidéo de la page cachée, sans empêcher la lecture (les requêtes du flux restent visibles)
+    static let muteMedia = #"""
+    (function () {
+      try {
+        var P = HTMLMediaElement.prototype, orig = P.play;
+        P.play = function () { try { this.muted = true; this.volume = 0; } catch (e) {} return orig.apply(this, arguments); };
+        document.addEventListener('play', function (e) { try { e.target.muted = true; e.target.volume = 0; } catch (x) {} }, true);
+        document.addEventListener('volumechange', function (e) { try { if (!e.target.muted) e.target.muted = true; } catch (x) {} }, true);
+      } catch (e) {}
+    })();
+    """#
 }
