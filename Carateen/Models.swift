@@ -49,6 +49,33 @@ struct Episode: Codable, Identifiable, Hashable {
     }
 }
 
+extension Episode {
+    /// Saison déduite de l'adresse : Nakanime « /season/N/ », Anisama « /catalogue/<série>/<saison>/episode-N/ »
+    var season: (key: String, label: String)? {
+        if let m = href.range(of: #"/season/(\d+)/"#, options: .regularExpression) {
+            let n = href[m].filter(\.isNumber)
+            return ("s\(n)", "Saison \(n)")
+        }
+        if let m = href.range(of: #"/catalogue/[^/]+/([^/]+)/episode-\d+/"#, options: .regularExpression) {
+            let parts = href[m].split(separator: "/").map(String.init)
+            guard parts.count >= 3 else { return nil }
+            let seg = parts[2]
+            if seg.hasPrefix("saison-") { return (seg, "Saison " + seg.dropFirst(7)) }
+            if ["oav", "ova", "oad"].contains(seg) { return (seg, seg.uppercased()) }
+            let t = seg.replacingOccurrences(of: #"-episode-\d+-a-\d+$"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: "-", with: " ")
+            return (seg, t.prefix(1).uppercased() + t.dropFirst())
+        }
+        return nil
+    }
+
+    /// Titre sans le suffixe « · Saison N » : la saison est déjà choisie dans le sélecteur de la fiche
+    var plainTitle: String {
+        guard season != nil else { return title }
+        return title.replacingOccurrences(of: #"^(Épisode \d+) · .+?( \((?:VOSTFR|VF)\))?$"#, with: "$1$2", options: .regularExpression)
+    }
+}
+
 struct Stream {
     var url: URL
     var referer: String?

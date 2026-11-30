@@ -499,6 +499,10 @@ enum SourceSelfTest {
         check("Anisama : affiche déduite du nom de la série",
               Anisama.withPoster(Card(title: "DBZ", href: "https://anisama.fr/catalogue/dragon-ball-z/")).poster == "https://anisama.fr/uploads/covers/dragon-ball-z.webp")
         check("Script navigateur caché · coupe-son : syntaxe", jsSyntaxError(Scripts.muteMedia) == nil)
+        check("Saison déduite de l'adresse",
+              Episode(title: "x", href: "https://anisama.fr/catalogue/a/saison-2/episode-3/vf/").season?.key == "saison-2"
+              && Episode(title: "x", href: "https://nakanime.tv/anime/16/season/2/episode/62").season?.label == "Saison 2"
+              && Episode(title: "Épisode 1 · Saison 2 (VOSTFR)", href: "https://anisama.fr/catalogue/a/saison-2/episode-1/vostfr/").plainTitle == "Épisode 1 (VOSTFR)")
         check("Script Anisama · épisodes : syntaxe", jsSyntaxError(Scripts.anisamaEpisodes) == nil)
         check("Carateen reste Carateen", Source.of("https://carateen.tv/watch/sp/12") == .carateen)
         check("Cartoony reste Cartoony", Source.of("https://cartoony.net/watch/1141") == .cartoony)

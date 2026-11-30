@@ -530,10 +530,30 @@ struct ShowView: View {
     @State private var needsCheck = false
     @State private var showFetch = false
     @State private var descending = false
+    @State private var seasonSel: String?
     @AppStorage("child.on") private var childOn = false
     @State private var childAllowed = false
 
-    private var shown: [Episode] { descending ? Array(eps.reversed()) : eps }
+    /// Saisons présentes, dans l'ordre de la liste, avec leur nombre d'épisodes (sélecteur affiché dès qu'il y en a plusieurs)
+    private var seasons: [(key: String, label: String, count: Int)] {
+        var order: [String] = [], info: [String: (String, Int)] = [:]
+        for e in eps {
+            guard let s = e.season else { continue }
+            if info[s.key] == nil { order.append(s.key); info[s.key] = (s.label, 0) }
+            info[s.key]!.1 += 1
+        }
+        return order.map { ($0, info[$0]!.0, info[$0]!.1) }
+    }
+    private var activeSeason: String? {
+        let all = seasons
+        guard all.count > 1 else { return nil }
+        if let s = seasonSel, all.contains(where: { $0.key == s }) { return s }
+        return resumeEp?.season?.key ?? all.first?.key
+    }
+    private var shown: [Episode] {
+        let base = activeSeason == nil ? eps : eps.filter { $0.season?.key == activeSeason }
+        return descending ? Array(base.reversed()) : base
+    }
 
     private var resumeEp: Episode? {
         if let h = lib.history.first(where: { $0.showHref == card.href && $0.pos > 0 }),
@@ -692,6 +712,22 @@ struct ShowView: View {
                         .buttonStyle(ThemedProminentStyle())
                     }
                 }
+                if seasons.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(seasons.enumerated()), id: \.offset) { _, s in
+                                let on = s.key == activeSeason
+                                Button { seasonSel = s.key } label: {
+                                    Text("\(s.label) · \(s.count)").font(.footnote.weight(.semibold))
+                                        .padding(.horizontal, 14).padding(.vertical, 8)
+                                        .background(on ? theme.accent : Color.white.opacity(0.1), in: Capsule())
+                                        .foregroundStyle(on ? theme.onAccent : Color.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
                 LazyVStack(spacing: 8) {
                     ForEach(shown) { ep in
                         EpisodeRow(ep: ep, card: card, queue: eps, isNext: started && ep.id == resumeEp?.id)
@@ -761,7 +797,7 @@ struct EpisodeRow: View {
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        Text(ep.title).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(ep.plainTitle).lineLimit(2).multilineTextAlignment(.leading)
                         if isNext {
                             Text("À suivre").font(.caption2.weight(.bold))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
