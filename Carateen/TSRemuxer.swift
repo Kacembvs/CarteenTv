@@ -230,13 +230,17 @@ enum TSRemuxer {
             mBytesPerPacket: 0, mFramesPerPacket: 1024, mBytesPerFrame: 0,
             mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 0, mReserved: 0)
         let asc: [UInt8] = [UInt8((object << 3) | (freq >> 1)), UInt8(((freq & 1) << 7) | (channels << 3))]
-        let esds: [UInt8] = [0x03, 0x19, 0x00, 0x00, 0x00,
-                             0x04, 0x11, 0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                             0x05, 0x02] + asc + [0x06, 0x01, 0x02]
+        var esds: [UInt8] = [0x03, 0x19, 0x00, 0x00, 0x00]
+        esds += [0x04, 0x11, 0x40, 0x15]
+        esds += [UInt8](repeating: 0, count: 11)     // taille du tampon + débits (valeurs libres)
+        esds += [0x05, 0x02]
+        esds += asc
+        esds += [0x06, 0x01, 0x02]
+        let cookie = esds
         var fd: CMFormatDescription?
-        let st = esds.withUnsafeBytes { raw in
+        let st = cookie.withUnsafeBytes { raw in
             CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd, layoutSize: 0, layout: nil,
-                                           magicCookieSize: esds.count, magicCookie: raw.baseAddress,
+                                           magicCookieSize: cookie.count, magicCookie: raw.baseAddress,
                                            extensions: nil, formatDescriptionOut: &fd)
         }
         return st == noErr ? fd : nil
