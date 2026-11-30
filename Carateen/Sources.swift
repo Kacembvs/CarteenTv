@@ -502,6 +502,9 @@ enum SourceSelfTest {
               AnisamaPosters.langs(in: "<a href=\"/catalogue/x/saison-1/episode-1/vostfr/\">") == "vostfr"
               && AnisamaPosters.langs(in: "<a href=\"/catalogue/x/saison-1/episode-1/vf/\">") == "vf"
               && AnisamaPosters.langs(in: "/episode-1/vf/ /episode-1/vostfr/") == "both")
+        check("Nom de fichier propre", DownloadManager.safeName("Toriko - Épisode 1..") == "Toriko - Épisode 1"
+              && DownloadManager.safeName("Épisode 1 · Saison 1") == "Épisode 1 - Saison 1"
+              && DownloadManager.safeName("A/B: C?.. - . D") == "A B C - D")
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)

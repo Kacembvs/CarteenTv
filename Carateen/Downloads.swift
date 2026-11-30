@@ -32,6 +32,12 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         if let d = UserDefaults.standard.data(forKey: storeKey),
            var r = try? JSONDecoder().decode([DLRecord].self, from: d) {
             for i in r.indices where r[i].state == .resolving { r[i].state = .failed; r[i].message = "Interrompu" }
+            // réduction de taille interrompue : le fichier d'origine est complet et lisible
+            for i in r.indices where r[i].state == .downloading {
+                if let rel = r[i].relPath, FileManager.default.fileExists(atPath: Paths.absolute(rel).path) {
+                    r[i].state = .done; r[i].progress = 1
+                }
+            }
             records = r
         }
         prepareFolder()
@@ -106,13 +112,29 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     // MARK: noms de fichiers lisibles
 
-    private static func safeName(_ s: String) -> String {
-        let bad = CharacterSet(charactersIn: "/\\:?%*|\"<>\n\r\t")
-        var out = s.components(separatedBy: bad).joined(separator: "-")
-        out = out.replacingOccurrences(of: "  ", with: " ")
-        out = out.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
-        if out.count > 120 { out = String(out.prefix(120)) }
-        return out
+    /// Nom de fichier propre : sans caractère interdit ou invisible, sans points ni tirets en double
+    nonisolated static func safeName(_ s: String) -> String {
+        func rx(_ t: String, _ pattern: String, _ with: String) -> String {
+            t.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
+        }
+        var t = s.precomposedStringWithCanonicalMapping
+        // marques de direction et caractères invisibles (fréquents dans l'arabe copié depuis le web)
+        let invisible = CharacterSet(charactersIn: "\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}\u{00AD}")
+        t = t.components(separatedBy: invisible).joined()
+        t = t.components(separatedBy: .controlCharacters).joined(separator: " ")
+        t = t.replacingOccurrences(of: "·", with: " - ").replacingOccurrences(of: "…", with: " ")
+        t = t.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: " ")
+        t = rx(t, "\\.{2,}", " ")                 // « .. » → espace
+        t = rx(t, "\\.(?=\\s*-\\s)", "")           // point juste avant un tiret séparateur
+        t = rx(t, "\\s\\.+(?=\\s|$)", "")          // point isolé entouré d'espaces
+        t = rx(t, "\\.(?=\\s)", "")                // « 1. Titre » → « 1 Titre »
+        t = rx(t, "(\\s*-\\s*){2,}", " - ")         // tirets répétés
+        t = rx(t, "\\s{2,}", " ")
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
+        if t.count > 100 { t = String(t.prefix(100)).trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".-"))) }
+        // texte de droite à gauche : une marque invisible garde « .mp4 » à sa place à l'affichage
+        let rtl = t.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) || (0xFB1D...0xFEFC).contains($0.value) }
+        return rtl ? t + "\u{200E}" : t
     }
 
     /// Renomme le fichier temporaire en « Série - Épisode.<ext> » puis marque le téléchargement terminé.
@@ -137,7 +159,40 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         } catch {
             finalName = tmpName
         }
-        finish(id, rel: "Documents/Downloads/" + finalName)
+        let rel = "Documents/Downloads/" + finalName
+        let mode = UserDefaults.standard.string(forKey: "dlsize") ?? "720"
+        guard ext == "mp4", let preset = Compressor.preset(for: mode) else { finish(id, rel: rel); return }
+        shrink(id, rel: rel, preset: preset)
+    }
+
+    /// Réencode l'épisode à une résolution plus basse en arrière-plan ; en cas d'échec ou de gain trop faible, l'original est gardé.
+    private func shrink(_ id: String, rel: String, preset: String) {
+        let url = Paths.absolute(rel)
+        let tmp = Paths.downloads.appendingPathComponent(UUID().uuidString + ".mp4")
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].relPath = rel }
+        exportPartial[id] = tmp
+        setProgress(id, 0)
+        func size(_ u: URL) -> Int { ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size]) as? Int) ?? 0 }
+        exportTasks[id] = Task { [weak self] in
+            do {
+                try await Compressor.compress(src: url, to: tmp, preset: preset) { p in
+                    Task { @MainActor [weak self] in self?.setProgress(id, p) }
+                }
+                let before = size(url), after = size(tmp)
+                if after > 0 && after < before * 95 / 100 {
+                    try FileManager.default.removeItem(at: url)
+                    try FileManager.default.moveItem(at: tmp, to: url)
+                } else {
+                    try? FileManager.default.removeItem(at: tmp)
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: tmp)
+                if Task.isCancelled { return }
+            }
+            self?.exportTasks[id] = nil
+            self?.exportPartial[id] = nil
+            self?.finish(id, rel: rel)
+        }
     }
 
     // MARK: actions
