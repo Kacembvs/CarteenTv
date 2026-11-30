@@ -204,7 +204,10 @@ struct RootView: View {
         .toolbarBackground(theme.bg, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .overlay { if pb.resolving { ResolvingOverlay() } }
-        .fullScreenCover(item: $pb.item) { PlayerCover(item: $0) }
+        // Le lecteur reste présenté quand on change d'épisode : seul son contenu est remplacé (pas de fermeture/réouverture)
+        .fullScreenCover(isPresented: Binding(get: { pb.item != nil }, set: { if !$0 { pb.item = nil } })) {
+            if let it = pb.item { PlayerCover(item: it).id(it.key) }
+        }
         .fullScreenCover(item: $pb.site) { SiteBrowserCover(session: $0) }
         .sheet(item: $pb.fallback) { SafariView(url: $0.url).ignoresSafeArea() }
         .sheet(item: $ui.listTarget) { AddToListSheet(entry: $0) }

@@ -11,6 +11,8 @@ final class Playback: ObservableObject {
     @Published var site: SiteSession?
     @Published var showChoice = false
     @Published var error: String?
+    /// Épisode demandé depuis le lecteur pendant que le lien vidéo se résout (le lecteur reste ouvert, en pause)
+    @Published var switchingTo: String?
     private var pending: PlayItem?
     private(set) var queue: [Episode] = []
     private(set) var queueShow: Card?
@@ -53,11 +55,18 @@ final class Playback: ObservableObject {
     /// Lecture d'un épisode choisi depuis le lecteur (liste d'épisodes / barre du haut)
     func jump(to ep: Episode) {
         guard let show = queueShow else { return }
-        let q = queue
-        item = nil
+        switchEpisode(ep, in: show, queue: queue)
+    }
+
+    /// Change d'épisode sans fermer le lecteur : il se met en attente, puis le nouvel épisode prend sa place
+    private func switchEpisode(_ ep: Episode, in show: Card, queue q: [Episode]) {
+        if Source.of(ep.href).playsInBrowser { item = nil }   // ces sources s'ouvrent dans le navigateur
+        switchingTo = ep.id
         Task {
-            try? await Task.sleep(nanoseconds: 500_000_000)
             await self.play(ep, in: show, queue: q, using: .builtin)
+            self.switchingTo = nil
+            // échec (page du site ouverte à la place) : on ferme le lecteur resté en attente
+            if self.fallback != nil || self.site != nil { self.item = nil }
         }
     }
 
@@ -66,13 +75,7 @@ final class Playback: ObservableObject {
         let auto = UserDefaults.standard.object(forKey: "autonext") as? Bool ?? true
         guard auto, let cur = item, let show = queueShow,
               let i = queue.firstIndex(where: { $0.id == cur.key }), i + 1 < queue.count else { return }
-        let next = queue[i + 1]
-        let q = queue
-        item = nil
-        Task {
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            await self.play(next, in: show, queue: q, using: .builtin)
-        }
+        switchEpisode(queue[i + 1], in: show, queue: queue)
     }
 
     func launch(_ it: PlayItem, _ pref: PlayerPref) {

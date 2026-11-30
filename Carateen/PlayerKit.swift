@@ -280,6 +280,10 @@ struct PlayerCover: View {
             PlayerSurface(player: m.player, fill: fill).ignoresSafeArea()
             gestures
             if m.buffering { ProgressView().controlSize(.large).tint(.white) }
+            if pb.switchingTo != nil {
+                Color.black.ignoresSafeArea()
+                ProgressView().controlSize(.large).tint(.white)
+            }
             if showUI && !locked { controls.transition(.opacity) }
             if adjusting != nil { adjustHUD }
             if locked && showUI {
@@ -290,7 +294,8 @@ struct PlayerCover: View {
         }
         .statusBarHidden(true)
         .onAppear { wake(); SystemVolume.attach() }
-        .onDisappear { m.stop(); Orientation.set(.portrait) }
+        .task(id: pb.switchingTo) { if pb.switchingTo != nil { m.player.pause() } }
+        .onDisappear { m.stop(); if Playback.shared.item == nil { Orientation.set(.portrait) } }
         .animation(.easeInOut(duration: 0.2), value: showUI)
         .animation(.easeInOut(duration: 0.15), value: adjusting)
         .animation(.easeInOut(duration: 0.25), value: showList)
