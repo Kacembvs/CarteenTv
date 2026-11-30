@@ -242,11 +242,13 @@ struct HomeView: View {
     @State private var search = ""
     @State private var sortAZ = false
     @State private var filter: CatalogFilter = .all
+    @State private var genre: String?
+    @ObservedObject private var genres = GenreStore.shared
     @State private var showFilters = false
     @AppStorage("child.on") private var childOn = false
 
     private var activeFilters: Int {
-        (sourceRaw != "all" ? 1 : 0) + (filter != .all ? 1 : 0) + (viewModeRaw != "all" ? 1 : 0) + (sortAZ ? 1 : 0)
+        (sourceRaw != "all" ? 1 : 0) + (genre != nil ? 1 : 0) + (filter != .all ? 1 : 0) + (viewModeRaw != "all" ? 1 : 0) + (sortAZ ? 1 : 0)
     }
 
     private var viewModeLabel: String {
@@ -274,6 +276,7 @@ struct HomeView: View {
         case .series: base = base.filter { !$0.isMovie }
         case .movies: base = base.filter { $0.isMovie }
         }
+        if let g = genre { base = base.filter { genres.has($0, genre: g) } }
         // Affichage : tout / séries déjà commencées / pas encore commencées / ma liste
         let started = Set(lib.history.map { $0.showHref })
         switch viewModeRaw {
@@ -409,6 +412,7 @@ struct HomeView: View {
                         SectionTitle(text: search.isEmpty
                                      ? (theme.layout == .hero || theme.layout == .rows ? "Tout le catalogue" : "Tous les programmes")
                                      : "Résultats")
+                        if search.isEmpty && !genres.available.isEmpty { GenreBar(selected: $genre) }
                         if activeFilters > 0 {
                             Text("\(filtered.count) résultat\(filtered.count > 1 ? "s" : "") · \(activeFilters) filtre\(activeFilters > 1 ? "s" : "") actif\(activeFilters > 1 ? "s" : "")")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
@@ -420,6 +424,7 @@ struct HomeView: View {
             }
             .themed()
             .navigationTitle("Carateen")
+            .task(id: cards.count) { genres.start(cards) }
             .searchable(text: $search, prompt: "Rechercher")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {

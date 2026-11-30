@@ -505,6 +505,9 @@ enum SourceSelfTest {
         check("Nom de fichier propre", DownloadManager.safeName("Toriko - Épisode 1..") == "Toriko - Épisode 1"
               && DownloadManager.safeName("Épisode 1 · Saison 1") == "Épisode 1 - Saison 1"
               && DownloadManager.safeName("A/B: C?.. - . D") == "A B C - D")
+        check("Genres : titre nettoyé et traduit",
+              GenreStore.searchTitle("One Piece (VF) Saison 2") == "One Piece"
+              && GenreStore.frenchGenres(["Action", "Sci-Fi", "Ecchi"]) == ["Action", "Science-fiction"])
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
