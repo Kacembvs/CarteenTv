@@ -125,11 +125,22 @@ extension Scripts {
       // saisons dans l'ordre du premier épisode (numérotation continue sur One Piece, sagas)
       var first = {};
       list.forEach(function (e) { if (first[e.seg] === undefined || e.episode < first[e.seg]) first[e.seg] = e.episode; });
-      list.sort(function (a, b) { return (first[a.seg] - first[b.seg]) || (a.episode - b.episode); });
+      function rank(seg) {
+        var n = seg.match(/^saison-(\d+)$/);
+        if (n) return parseInt(n[1], 10);
+        if (/^film/.test(seg)) return 1000;
+        if (/^(oav|ova|oad)/.test(seg)) return 1001;
+        return 2000;
+      }
+      // numérotation continue (sagas One Piece) : premier épisode d'abord ; sinon saisons, puis film, puis OAV
+      list.sort(function (a, b) {
+        return (first[a.seg] - first[b.seg]) || (rank(a.seg) - rank(b.seg)) || (a.seg < b.seg ? -1 : a.seg > b.seg ? 1 : 0) || (a.episode - b.episode);
+      });
       function label(seg) {
         var n = seg.match(/^saison-(\d+)$/);
         if (n) return 'Saison ' + n[1];
         var t = seg.replace(/-episode-\d+-a-\d+$/, '').replace(/-/g, ' ');
+        if (/^(oav|ova|oad)$/.test(seg)) return seg.toUpperCase();
         return t.charAt(0).toUpperCase() + t.slice(1);
       }
       var multi = Object.keys(first).length > 1;
