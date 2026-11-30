@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 /// Anisama (anisama.fr) : catalogue lu dans le sitemap (/catalogue/<série>/), épisodes lus sur la fiche de la série
 /// (/catalogue/<série>/saison-N/episode-M/vf|vostfr/). Structure déduite de l'adresse d'un épisode : à vérifier avec le diagnostic.
