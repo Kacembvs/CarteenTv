@@ -107,7 +107,9 @@ extension Scripts {
         scan(document, location.href);
         var cs = location.pathname.match(/^\/catalogue\/[^\/]+\/([^\/]+)/);
         if (cs) st.segs[cs[1]] = 1;
-        var segs = Object.keys(st.segs).filter(function (g) { return !hasEps(g); }).slice(0, 40);
+        // La fiche de la série ne montre souvent qu'un épisode (le « Regarder l'épisode 1 ») : on lit toujours la page de chaque saison
+        var here = location.pathname;
+        var segs = Object.keys(st.segs).filter(function (g) { return here !== '/catalogue/' + m[1] + '/' + g + '/'; }).slice(0, 40);
         if (!segs.length && !Object.keys(st.eps).length) segs = ['saison-1'];
         segs.forEach(function (g) {
           var url = location.origin + '/catalogue/' + m[1] + '/' + g + '/';
