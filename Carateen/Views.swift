@@ -69,7 +69,6 @@ struct CardMenu: View {
 
 struct PosterCard: View {
     let card: Card
-    @ObservedObject private var posters = AnisamaPosters.shared
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     private var radius: CGFloat { (AppTheme(rawValue: themeRaw) ?? .netflix).radius }
 
@@ -93,7 +92,7 @@ struct PosterCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Color.clear.aspectRatio(2 / 3, contentMode: .fit)
                 .overlay {
-                    AsyncImage(url: posters.url(for: card)) { phase in
+                    PosterImage(card: card) { phase in
                         switch phase {
                         case .success(let img): img.resizable().scaledToFill()
                         default: Rectangle().fill(.quaternary).overlay(Image(systemName: "play.rectangle").foregroundStyle(.secondary))
@@ -105,18 +104,16 @@ struct PosterCard: View {
                 .overlay(alignment: .bottomLeading) { badge(card.source.label.uppercased()).padding(6) }
             Text(card.title).font(.caption).lineLimit(2).multilineTextAlignment(.leading)
         }
-        .task(id: card.href) { await posters.ensure(card) }
     }
 }
 
 struct CardGrid: View {
     let cards: [Card]
-    @ObservedObject private var posters = AnisamaPosters.shared
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     var body: some View {
         let t = AppTheme(rawValue: themeRaw) ?? .netflix
         LazyVGrid(columns: [GridItem(.adaptive(minimum: t.gridMin), spacing: 12)], spacing: 16) {
-            ForEach(posters.visible(cards.uniqued())) { c in
+            ForEach(AnisamaPosters.shared.visible(cards.uniqued())) { c in
                 NavigationLink(value: c) { PosterCard(card: c).contentShape(Rectangle()) }
                     .buttonStyle(PressableStyle())
                     .overlay(alignment: .topTrailing) { PlusButton(card: c).padding(6) }
@@ -534,7 +531,6 @@ struct ShowView: View {
     @State private var showFetch = false
     @State private var descending = false
     @State private var seasonSel: String?
-    @ObservedObject private var posters = AnisamaPosters.shared
     @AppStorage("child.on") private var childOn = false
     @State private var childAllowed = false
 
@@ -593,7 +589,7 @@ struct ShowView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 300)
                 .overlay {
-                    AsyncImage(url: posters.url(for: card)) { p in
+                    PosterImage(card: card) { p in
                         if let i = p.image { i.resizable().scaledToFill() } else { Rectangle().fill(.quaternary) }
                     }
                     .blur(radius: 28)
@@ -605,7 +601,7 @@ struct ShowView: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
             HStack(alignment: .bottom, spacing: 16) {
-                AsyncImage(url: posters.url(for: card)) { p in
+                PosterImage(card: card) { p in
                     if let i = p.image { i.resizable().scaledToFill() } else { Rectangle().fill(.quaternary) }
                 }
                 .frame(width: 118, height: 177)

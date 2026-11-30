@@ -158,9 +158,9 @@ extension Scripts {
 @MainActor
 final class AnisamaPosters: ObservableObject {
     static let shared = AnisamaPosters()
-    @Published private(set) var map: [String: String] = [:]
+    private(set) var map: [String: String] = [:]
     /// Langues vues sur la fiche : "vf" (au moins un épisode VF), "vostfr" (uniquement VOSTFR)
-    @Published private(set) var langs: [String: String] = [:]
+    private(set) var langs: [String: String] = [:]
     private var langFile: URL { Paths.absolute("Library/Caches/anisama.langs.json") }
     private var inFlight = Set<String>()
     private var active = 0
@@ -186,12 +186,10 @@ final class AnisamaPosters: ObservableObject {
         return nil
     }
 
-    /// Affiche connue (lue sur la fiche) sinon, en attendant, la déduction par le nom de la série
+    /// Affiche lue sur la fiche (nil tant qu'elle n'est pas connue : pas de devinette qui clignote)
     func url(for c: Card) -> URL? {
         guard c.source == .anisama else { return URL(string: c.poster ?? "") }
-        if let known = map[c.href] { return URL(string: known) }
-        guard let g = c.poster, let base = URL(string: c.href) else { return nil }
-        return URL(string: Self.clean(g, base: base) ?? g)
+        return map[c.href].flatMap { URL(string: $0) }
     }
 
     /// Rend une URL d'image valide : « [1] », espaces ou accents bruts dans le nom de fichier font échouer URL(string:)
@@ -269,5 +267,23 @@ final class AnisamaPosters: ObservableObject {
     func save() {
         unsaved = 0
         if let d = try? JSONEncoder().encode(map) { try? d.write(to: file, options: .atomic) }
+    }
+}
+
+
+/// Image d'affiche : l'adresse n'est résolue qu'une fois par cellule (pas de rechargement de toute la grille)
+struct PosterImage<Content: View>: View {
+    let card: Card
+    @ViewBuilder let content: (AsyncImagePhase) -> Content
+    @State private var url: URL?
+
+    var body: some View {
+        AsyncImage(url: url, transaction: Transaction(animation: nil), content: content)
+            .task(id: card.href) {
+                url = AnisamaPosters.shared.url(for: card)
+                await AnisamaPosters.shared.ensure(card)
+                let u = AnisamaPosters.shared.url(for: card)
+                if u != url { url = u }
+            }
     }
 }
