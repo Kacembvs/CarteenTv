@@ -316,6 +316,11 @@ struct PlayerCover: View {
     @State private var baseV: Double?
     @State private var adjusting: String?        // « b » luminosité, « v » volume : curseur visible seulement pendant le geste
     @State private var adjustTask: Task<Void, Never>?
+    /// Un geste qui démarre au bord bas (geste « Accueil » d'iOS) ou haut de l'écran ne règle rien
+    private static func awayFromEdges(_ y: CGFloat) -> Bool {
+        let h = UIScreen.main.bounds.height
+        return y > 50 && y < h - 90
+    }
     private func adjustBegan(_ k: String) {
         adjustTask?.cancel()
         if adjusting == nil { showUI = false; hideTask?.cancel() }   // pas de commandes en même temps que le curseur
@@ -340,9 +345,9 @@ struct PlayerCover: View {
         .allowsHitTesting(false)
     }
     private func brightnessDrag() -> some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { d in
-                guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
+                guard !locked, abs(d.translation.height) > abs(d.translation.width), Self.awayFromEdges(d.startLocation.y) || baseB != nil else { return }
                 if baseB == nil { baseB = Double(m.brightness) }
                 adjustBegan("b")
                 m.brightness = CGFloat(min(1, max(0.02, (baseB ?? 0.5) - Double(d.translation.height) / 400)))
@@ -350,9 +355,9 @@ struct PlayerCover: View {
             .onEnded { _ in baseB = nil; adjustEnded() }
     }
     private func volumeDrag() -> some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { d in
-                guard !locked, abs(d.translation.height) > abs(d.translation.width) else { return }
+                guard !locked, abs(d.translation.height) > abs(d.translation.width), Self.awayFromEdges(d.startLocation.y) || baseV != nil else { return }
                 if baseV == nil { baseV = Double(m.volume) }
                 adjustBegan("v")
                 m.volume = Float(min(1, max(0, (baseV ?? 0.5) - Double(d.translation.height) / 400)))
