@@ -52,7 +52,8 @@ enum PartGroups {
         var slot: [String: Int] = [:] // position de la première fiche de chaque groupe
         var out: [[Card]] = []
         for c in cards {
-            guard isArabicSource(c.source) else { out.append([c]); continue }
+            // Les films ne sont jamais regroupés : une fiche par version (arabe, japonais…)
+            guard isArabicSource(c.source), !c.isMovie else { out.append([c]); continue }
             let sp = split(c.title)
             let base = sp?.base ?? c.title
             let k = c.source.rawValue + "|" + normalize(base).lowercased()
