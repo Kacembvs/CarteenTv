@@ -412,3 +412,42 @@ extension Scripts {
     })()
     """#
 }
+
+/// Diagnostic générique : relève les appels réseau (fetch / XHR) d'une page, rejoue ceux en lecture (GET) et résume la forme des JSON reçus.
+/// C'est ce qui a révélé l'API de Franime ; utile pour chercher une API chez les autres sources.
+enum NetProbe {
+    @MainActor
+    static func run(_ url: URL) async -> String {
+        var log: [String] = ["Page : \(url.absoluteString)"]
+        let b = HiddenBrowser()
+        defer { b.close() }
+        await b.load(url, timeout: 30)
+        for _ in 0..<3 {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            _ = try? await b.web.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight)")
+        }
+        let js = "JSON.stringify(performance.getEntriesByType('resource').filter(function(r){return r.initiatorType==='fetch'||r.initiatorType==='xmlhttprequest';}).map(function(r){return r.name;}))"
+        guard let raw = (try? await b.web.evaluateJavaScript(js)) as? String,
+              let all = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String] else { return log.joined(separator: "\n") + "\nAppels réseau illisibles" }
+        var seen = Set<String>()
+        let urls = all.filter { seen.insert($0).inserted }
+        log.append("Appels réseau (fetch/XHR) : \(urls.count)")
+        var shown = 0
+        for u in urls.prefix(30) {
+            guard let uu = URL(string: u) else { continue }
+            var req = URLRequest(url: uu, timeoutInterval: 25)
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(url.absoluteString, forHTTPHeaderField: "Referer")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req) else { log.append("  ✗ \(u)"); continue }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            log.append("  \(code) \(data.count) o  \(u)")
+            if code == 200, data.count > 2_000, shown < 4, let j = try? JSONSerialization.jsonObject(with: data) {
+                log.append("  Forme :\n" + Franime.describe(j))
+                shown += 1
+            }
+        }
+        let frames = b.frames
+        if !frames.isEmpty { log.append("Cadres (iframes) : " + frames.prefix(10).joined(separator: " | ")) }
+        return log.joined(separator: "\n")
+    }
+}

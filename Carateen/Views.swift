@@ -1333,6 +1333,12 @@ struct SettingsView: View {
                     Button("Tester le catalogue Anisama") { run { await testCatalog(.anisama) } }
                     Button("Tester le catalogue Franime") { run { await testCatalog(.franime) } }
                     Button("Relever franime.fr (diagnostic)") { run { await FranimeProbe.run() } }
+                    Button("Relever les appels réseau de l'adresse ci-dessus") {
+                        run {
+                            guard let u = URL(string: testURL), u.host != nil else { return "Colle d'abord une adresse dans le champ « URL d'une page »." }
+                            return await NetProbe.run(u)
+                        }
+                    }
                     Button("Vérifier les sources (routage, motifs, scripts)") { run { SourceSelfTest.run() } }
                     Button("Vider le cache du catalogue") {
                         for src in Source.allCases { UserDefaults.standard.removeObject(forKey: src.cacheKey) }
