@@ -412,7 +412,7 @@ struct HomeView: View {
                         SectionTitle(text: search.isEmpty
                                      ? (theme.layout == .hero || theme.layout == .rows ? "Tout le catalogue" : "Tous les programmes")
                                      : "Résultats")
-                        if search.isEmpty && !genres.available.isEmpty { GenreBar(selected: $genre) }
+                        if search.isEmpty { GenreBar(selected: $genre, cards: cards) }
                         if activeFilters > 0 {
                             Text("\(filtered.count) résultat\(filtered.count > 1 ? "s" : "") · \(activeFilters) filtre\(activeFilters > 1 ? "s" : "") actif\(activeFilters > 1 ? "s" : "")")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)

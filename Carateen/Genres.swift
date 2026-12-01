@@ -11,6 +11,7 @@ final class GenreStore: ObservableObject {
     @Published private(set) var map: [String: [String]] = [:]
     @Published private(set) var scanned = 0
     @Published private(set) var toScan = 0
+    @Published private(set) var lastError: String?
     private var running = false
     private var file: URL { Paths.absolute("Library/Caches/genres.json") }
 
@@ -56,6 +57,7 @@ final class GenreStore: ObservableObject {
     /// Lance l'analyse en tâche de fond (une seule à la fois, elle survit aux changements d'écran)
     func start(_ cards: [Card]) {
         guard !running else { return }
+        lastError = nil
         Task { await resolve(cards) }
     }
 
@@ -75,7 +77,9 @@ final class GenreStore: ObservableObject {
         while i < searchable.count {
             if Task.isCancelled { break }
             let batch = Array(searchable[i ..< min(i + 15, searchable.count)])
-            guard let result = await Self.query(batch.map { Self.searchTitle($0.title) }) else { break }
+            let result: [[String]]
+            do { result = try await Self.query(batch.map { Self.searchTitle($0.title) }) }
+            catch { lastError = error.localizedDescription; break }
             for (k, c) in batch.enumerated() { map[c.href] = Self.frenchGenres(result[k]) }
             i += batch.count
             scanned = i
@@ -87,8 +91,13 @@ final class GenreStore: ObservableObject {
         toScan = 0
     }
 
-    /// Une requête AniList regroupant plusieurs titres. nil = échec (réseau, limite de débit) : on réessaiera au prochain lancement.
-    nonisolated private static func query(_ titles: [String]) async -> [[String]]? {
+    struct GenreError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    /// Une requête AniList regroupant plusieurs titres. Échec (réseau, limite de débit) : erreur lisible, on réessaiera.
+    nonisolated private static func query(_ titles: [String]) async throws -> [[String]] {
         let n = titles.count
         let decl = (0..<n).map { "$t\($0):String" }.joined(separator: ",")
         let body = (0..<n).map { "m\($0):Media(search:$t\($0),type:ANIME){genres}" }.joined(separator: " ")
@@ -96,26 +105,31 @@ final class GenreStore: ObservableObject {
         for (k, t) in titles.enumerated() { vars["t\(k)"] = t }
         let payload: [String: Any] = ["query": "query(\(decl)){\(body)}", "variables": vars]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let url = URL(string: "https://graphql.anilist.co") else { return nil }
+              let url = URL(string: "https://graphql.anilist.co") else { throw GenreError(message: "requête invalide") }
         var req = URLRequest(url: url, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
         for attempt in 0..<3 {
-            guard let (d, resp) = try? await URLSession.shared.data(for: req) else { return nil }
+            let d: Data, resp: URLResponse
+            do { (d, resp) = try await URLSession.shared.data(for: req) }
+            catch { throw GenreError(message: "AniList injoignable (\(error.localizedDescription))") }
             if let h = resp as? HTTPURLResponse, h.statusCode == 429 {
                 let wait = Double(h.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60
-                if attempt == 2 { return nil }
+                if attempt == 2 { throw GenreError(message: "AniList limite le débit, réessaie plus tard") }
                 try? await Task.sleep(nanoseconds: UInt64(min(wait, 90) * 1_000_000_000))
                 continue
             }
             guard let json = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-                  let dataObj = json["data"] as? [String: Any] else { return nil }
+                  let dataObj = json["data"] as? [String: Any] else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                throw GenreError(message: "réponse AniList inattendue (HTTP \(code))")
+            }
             return (0..<n).map { k in
                 ((dataObj["m\(k)"] as? [String: Any])?["genres"] as? [String]) ?? []
             }
         }
-        return nil
+        throw GenreError(message: "échec réseau")
     }
 }
 
@@ -123,6 +137,7 @@ final class GenreStore: ObservableObject {
 struct GenreBar: View {
     @ObservedObject private var store = GenreStore.shared
     @Binding var selected: String?
+    let cards: [Card]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -137,6 +152,15 @@ struct GenreBar: View {
             }
             if store.toScan > 0 {
                 Text("Analyse des genres… \(store.scanned)/\(store.toScan)")
+                    .font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
+            } else if let e = store.lastError {
+                Button { store.start(cards) } label: {
+                    Text("Genres indisponibles : \(e). Toucher pour réessayer.")
+                        .font(.caption2).foregroundStyle(.orange).multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain).padding(.horizontal)
+            } else if store.available.isEmpty {
+                Text("Genres : aucun trouvé pour l'instant.")
                     .font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
             }
         }
