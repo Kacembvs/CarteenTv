@@ -8,6 +8,6 @@ struct CarateenApp: App {
         try? AVAudioSession.sharedInstance().setActive(true)
     }
     var body: some Scene {
-        WindowGroup { RootView().preferredColorScheme(.dark) }
+        WindowGroup { SplashHost { RootView() }.preferredColorScheme(.dark) }
     }
 }

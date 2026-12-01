@@ -1199,6 +1199,7 @@ struct SettingsView: View {
     @AppStorage("franime.host") private var franimeHost = "auto"
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
+    @AppStorage("splash") private var splash = true
     @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("introLen") private var introLen = 85
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
@@ -1247,6 +1248,7 @@ struct SettingsView: View {
                     Picker("Lecteur par défaut", selection: $playerRaw) {
                         ForEach(PlayerPref.allCases) { Text($0.label).tag($0.rawValue) }
                     }
+                    Toggle("Animation au démarrage", isOn: $splash)
                     Toggle("Épisode suivant automatique", isOn: $autoNext)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
                     Picker("Carte « Épisode suivant »", selection: $nextLead) {

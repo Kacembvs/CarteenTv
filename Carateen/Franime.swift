@@ -161,7 +161,7 @@ enum Franime {
             let found = (try? JSONSerialization.jsonObject(with: data)).map { harvest($0, root: root) } ?? []
             lastLog.append("  \(code) \(data.count) o, \(found.count) séries  \(u)")
             if data.count > 1_000_000, let j = try? JSONSerialization.jsonObject(with: data) { lastLog.append("Forme :\n" + describe(j)) }
-            cards += found
+            if data.count > 1_000_000 { cards += found }   // seule la grande liste fait foi (annonces et calendrier ne sont pas le catalogue)
         }
         return cards
     }
