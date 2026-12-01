@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// Animation d'ouverture façon Netflix / Crunchyroll : nom de l'app qui grandit sur fond noir, balayage lumineux, puis fondu vers l'accueil.
+/// L'accueil n'est construit qu'une fois l'animation presque finie : son chargement (catalogues) ne fige plus l'écran pendant l'animation.
 struct SplashView: View {
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
+    var onMount: () -> Void
     var onFinish: () -> Void
     @State private var grow = false
     @State private var glow = false
@@ -12,41 +14,40 @@ struct SplashView: View {
     private var accent: Color { (AppTheme(rawValue: themeRaw) ?? .netflix).accent }
     private let letters = Array("CARATEEN")
 
+    private func word(_ gap: CGFloat) -> some View {
+        HStack(spacing: gap) {
+            ForEach(Array(letters.enumerated()), id: \.offset) { _, ch in
+                Text(String(ch)).font(.system(size: 44, weight: .heavy, design: .rounded))
+            }
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             RadialGradient(colors: [accent.opacity(glow ? 0.38 : 0), .clear], center: .center, startRadius: 0, endRadius: 280)
                 .ignoresSafeArea()
-            HStack(spacing: grow ? 6 : -2) {
-                ForEach(Array(letters.enumerated()), id: \.offset) { i, ch in
-                    Text(String(ch))
-                        .font(.system(size: 44, weight: .heavy, design: .rounded))
-                        .foregroundStyle(accent)
-                        .opacity(grow ? 1 : 0)
-                        .offset(y: grow ? 0 : 18)
-                        .animation(.spring(response: 0.55, dampingFraction: 0.72).delay(Double(i) * 0.06), value: grow)
-                }
-            }
-            .overlay(
-                LinearGradient(colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 90)
-                    .offset(x: sweep * 220)
-                    .blendMode(.overlay)
-                    .mask(HStack(spacing: grow ? 6 : -2) {
-                        ForEach(Array(letters.enumerated()), id: \.offset) { _, ch in
-                            Text(String(ch)).font(.system(size: 44, weight: .heavy, design: .rounded))
-                        }
-                    })
-            )
-            .scaleEffect(fade ? 1.6 : (grow ? 1.0 : 0.85))
+            word(grow ? 6 : -2)
+                .foregroundStyle(accent)
+                .opacity(grow ? 1 : 0)
+                .overlay(
+                    LinearGradient(colors: [.clear, .white.opacity(0.8), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 90)
+                        .offset(x: sweep * 220)
+                        .mask(word(6))
+                )
+                .scaleEffect(fade ? 1.5 : (grow ? 1.0 : 0.85))
         }
         .opacity(fade ? 0 : 1)
         .onAppear {
-            withAnimation(.easeOut(duration: 0.5)) { grow = true }
+            withAnimation(.easeOut(duration: 0.6)) { grow = true }
             withAnimation(.easeInOut(duration: 1.0).delay(0.3)) { glow = true }
             withAnimation(.easeInOut(duration: 0.9).delay(0.9)) { sweep = 1.2 }
-            withAnimation(.easeIn(duration: 0.45).delay(2.0)) { fade = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { onFinish() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { onMount() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+                withAnimation(.easeIn(duration: 0.45)) { fade = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { onFinish() }
+            }
         }
         .accessibilityHidden(true)
     }
@@ -56,13 +57,14 @@ struct SplashView: View {
 struct SplashHost<Content: View>: View {
     @AppStorage("splash") private var enabled = true
     @State private var showing = true
-    let content: Content
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    @State private var mounted = false
+    let content: () -> Content
+    init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
     var body: some View {
         ZStack {
-            content
+            if mounted || !enabled || !showing { content() }
             if enabled && showing {
-                SplashView { showing = false }.transition(.opacity).zIndex(1)
+                SplashView(onMount: { mounted = true }, onFinish: { showing = false }).zIndex(1)
             }
         }
     }

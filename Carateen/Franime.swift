@@ -66,6 +66,8 @@ enum FranimeProbe {
 /// lecture en cliquant « Regarder l'épisode » puis en essayant les hébergeurs. Écrit sans accès au site : à vérifier avec le diagnostic.
 enum Franime {
     static var lastLog: [String] = []
+    /// Genres donnés par le site (champ « themes »), par adresse de série
+    static var themes: [String: [String]] = [:]
     static let hosts = ["sibnet", "vidmoly", "filemoon", "uqload"]
 
     static func slug(of href: String) -> String? {
@@ -133,8 +135,14 @@ enum Franime {
             }
             // Appels réseau de l'accueil : on cherche une liste JSON complète
             let apiCards = await harvestAPI(root: root, browser: b)
-            add(apiCards)
-            lastLog.append("API : +\(apiCards.count) → total \(bySlug.count)")
+            lastLog.append("API : \(apiCards.count) séries")
+            if apiCards.isEmpty { add([]) } else {
+                // La liste complète de l'API fait foi : les cartes de l'accueil (titres approximatifs) sont écartées
+                bySlug = [:]
+                add(apiCards)
+                GenreStore.shared.merge(themes)
+                lastLog.append("Genres du site : \(themes.count) séries")
+            }
             out = bySlug.values.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }
         return out
@@ -258,7 +266,10 @@ enum Franime {
                     let path = slug.hasPrefix("anime/") ? "/" + slug : "/anime/\(slug)"
                     if var comp = URLComponents(url: URL(string: path, relativeTo: root)!.absoluteURL, resolvingAgainstBaseURL: false) {
                         if let id { comp.queryItems = [URLQueryItem(name: "anime_id", value: id)] }
-                        if let u = comp.url { out.append(Card(title: t, href: u.absoluteString, poster: posterOf(d))) }
+                        if let u = comp.url {
+                            out.append(Card(title: t, href: u.absoluteString, poster: posterOf(d)))
+                            if let th = d["themes"] as? [String], !th.isEmpty { themes[u.absoluteString] = th.map { GenreStore.french[$0] ?? $0 } }
+                        }
                     }
                 } else { d.values.forEach(walk) }
             }
@@ -294,9 +305,11 @@ enum Franime {
 
     /// Pilote la page cachée : clic sur « Regarder l'épisode », puis changement d'hébergeur toutes les ~12 s tant qu'aucun flux n'est repéré.
     @MainActor
-    static func drive(_ b: HiddenBrowser, waited: Double) async {
+    static func drive(_ b: HiddenBrowser, waited: Double, lang: String) async {
         let step = Int(waited * 2)
-        if step % 4 == 0 {   // toutes les 2 s : (re)cliquer sur le bouton de lecture
+        if step % 4 == 0 {   // toutes les 2 s : choisir la langue demandée, puis (re)cliquer sur le bouton de lecture
+            let label = lang == "vf" ? "VF" : "VOSTFR"
+            _ = try? await b.web.evaluateJavaScript("(\(pickHost))('\(label)')")
             _ = try? await b.web.evaluateJavaScript(clickPlay)
         }
         let n = Int(waited / 12)

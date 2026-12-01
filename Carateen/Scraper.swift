@@ -517,7 +517,10 @@ enum Scraper {
         while waited < maxWait {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 0.5
-            if franime && b.sniffed.isEmpty { await Franime.drive(b, waited: waited) }
+            if franime && b.sniffed.isEmpty {
+                let lang = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "lang" }?.value ?? "vf"
+                await Franime.drive(b, waited: waited, lang: lang == "vf" ? "vf" : "vostfr")
+            }
             lastCandidates = b.sniffed.map { $0.url }
             lastFrames = b.frames
             if !b.sniffed.isEmpty { b.web.pauseAllMediaPlayback { } }   // flux repéré : la page cachée n'a plus à lire quoi que ce soit

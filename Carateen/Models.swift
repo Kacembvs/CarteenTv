@@ -152,6 +152,7 @@ enum Cache {
     static func cards(_ source: Source = .carateen) -> [Card] {
         guard let d = UserDefaults.standard.data(forKey: source.cacheKey) else { return [] }
         let cards = (try? JSONDecoder().decode([Card].self, from: d)) ?? []
+        if source == .franime { return cards.filter { !$0.href.contains("ep=") && $0.title != "default_affiche" } }   // anciennes cartes de l'accueil
         return source == .anisama ? cards.map { Anisama.withPoster($0) } : cards
     }
     static func save(_ c: [Card], _ source: Source = .carateen) {
@@ -165,7 +166,7 @@ enum Cache {
     static func reconcile(old: [Card], new: [Card]) -> [Card] {
         guard !old.isEmpty, Double(new.count) < Double(old.count) * 0.9 else { return new }
         let hrefs = Set(new.map { $0.href })
-        return new + old.filter { !hrefs.contains($0.href) }
+        return new + old.filter { !hrefs.contains($0.href) && !$0.href.contains("franime.fr") }
     }
     /// Vrai si le catalogue n'a jamais été chargé ou date de plus de `hours` heures
     static func isStale(_ source: Source, hours: Double = 12) -> Bool {
