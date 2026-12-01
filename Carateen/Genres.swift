@@ -61,7 +61,7 @@ final class GenreStore: ObservableObject {
         Task { await resolve(cards) }
     }
 
-    /// Parcourt les séries pas encore vues, 15 titres par requête
+    /// Parcourt les séries pas encore vues, 25 titres par requête
     private func resolve(_ cards: [Card]) async {
         guard !running else { return }
         running = true
@@ -76,7 +76,7 @@ final class GenreStore: ObservableObject {
         var batches = 0
         while i < searchable.count {
             if Task.isCancelled { break }
-            let batch = Array(searchable[i ..< min(i + 15, searchable.count)])
+            let batch = Array(searchable[i ..< min(i + 25, searchable.count)])
             let result: [[String]]
             do { result = try await Self.query(batch.map { Self.searchTitle($0.title) }) }
             catch { lastError = error.localizedDescription; break }
@@ -85,7 +85,7 @@ final class GenreStore: ObservableObject {
             scanned = i
             batches += 1
             if batches % 5 == 0 { save() }
-            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            try? await Task.sleep(nanoseconds: 700_000_000)
         }
         save()
         toScan = 0
