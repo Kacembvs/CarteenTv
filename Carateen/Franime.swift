@@ -273,7 +273,11 @@ enum Franime {
             if let a = v as? [Any] { a.forEach(walk) }
             else if let d = v as? [String: Any] {
                 let sl = (d["slug"] ?? d["uid"] ?? d["url"]) as? String
-                let t = titleOf(d)
+                var t = titleOf(d)
+                // Titre en écriture japonaise : le site utilise le titre anglais (adresse et affichage)
+                if let cur = t, cur.unicodeScalars.contains(where: { $0.value >= 0x2E80 }) || slugify(cur).isEmpty,
+                   let tt = d["titles"] as? [String: Any],
+                   let alt = (tt["en_us"] as? String) ?? (tt["en_jp"] as? String), !alt.isEmpty, !slugify(alt).isEmpty { t = alt }
                 if let t {
                     let slug = (sl?.isEmpty == false && !sl!.contains(" ")) ? (sl!.hasPrefix("/") ? String(sl!.dropFirst()) : sl!) : slugify(t)
                     let id = (d["id"] as? Int).map(String.init) ?? (d["anime_id"] as? Int).map(String.init) ?? (d["id"] as? String)
