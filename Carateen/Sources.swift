@@ -508,6 +508,8 @@ enum SourceSelfTest {
         check("Genres : titre nettoyé et traduit",
               GenreStore.searchTitle("One Piece (VF) Saison 2") == "One Piece"
               && GenreStore.frenchGenres(["Action", "Sci-Fi", "Ecchi"]) == ["Action", "Science-fiction"])
+        check("Épisode Anisama : dossier de saison", Episode(title: "Épisode 3 · Saison 2", href: "https://anisama.fr/catalogue/x/saison-2/episode-3/vf/").season?.label == "Saison 2"
+              && Episode(title: "Épisode 3 · Saison 2", href: "https://anisama.fr/catalogue/x/saison-2/episode-3/vf/").plainTitle == "Épisode 3")
         check("Anisama → Anisama", Source.of("https://anisama.fr/catalogue/dragon-ball-z/saison-1/episode-1/vf/") == .anisama)
         check("Anisama : série reconnue", Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/") == "dragon-ball-z"
               && Anisama.slug(of: "https://anisama.fr/catalogue/dragon-ball-z/saison-1/") == nil)
