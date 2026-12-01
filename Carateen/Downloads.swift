@@ -195,6 +195,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
     }
 
+    /// Mode « dans l'app » : demande à iOS la variante la plus proche du débit voulu (nil = la meilleure)
+    private static func hlsOptions() -> [String: Any]? {
+        switch UserDefaults.standard.string(forKey: "dlquality") ?? "medium" {
+        case "low": return [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: NSNumber(value: 800_000)]
+        case "medium": return [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: NSNumber(value: 1_800_000)]
+        default: return nil
+        }
+    }
+
     // MARK: actions
 
     /// `asFile` : nil = suivre le réglage « Fichiers pour USB / PC / TV » ; true/false = forcer.
@@ -221,7 +230,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             let asset = AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers,
                                                          AVURLAssetHTTPUserAgentKey: userAgent])
             guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: ep.title,
-                                                              assetArtworkData: nil, options: nil) else {
+                                                              assetArtworkData: nil, options: Self.hlsOptions()) else {
                 fail(ep.id, "Téléchargement HLS impossible"); return
             }
             task.taskDescription = ep.id
@@ -250,7 +259,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
     // MARK: export HLS → fichier unique
 
     private func exportHLS(_ id: String, url: URL, headers: [String: String]) {
-        let exporter = HLSExporter(headers: headers)
+        let exporter = HLSExporter(headers: headers, quality: UserDefaults.standard.string(forKey: "dlquality") ?? "medium")
         let tmpName = UUID().uuidString + ".part"
         let tmp = Paths.downloads.appendingPathComponent(tmpName)
         exportPartial[id] = tmp

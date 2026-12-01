@@ -1204,6 +1204,7 @@ struct SettingsView: View {
     @AppStorage("dlfile") private var dlFile = false
     @AppStorage("dlsize") private var dlSize = "orig"
     @AppStorage("dlformat") private var dlFormat = "ts"
+    @AppStorage("dlquality") private var dlQuality = "medium"
     @State private var testURL = ""
     @State private var report = ""
     @State private var busy = false
@@ -1279,6 +1280,13 @@ struct SettingsView: View {
                 Section("Téléchargements") {
                     Toggle("Fichiers pour USB / PC / TV", isOn: $dlFile)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
+                    Picker("Qualité des téléchargements", selection: $dlQuality) {
+                        Text("Moyenne (jusqu'à 720p)").tag("medium")
+                        Text("Économique (jusqu'à 480p)").tag("low")
+                        Text("Maximale (fichiers très gros)").tag("high")
+                    }
+                    Text("Choisit une version plus légère du flux quand le site en propose plusieurs (Anisama, etc.) : jusqu'à 3 à 4 fois moins de place. Sans effet sur les .mp4 directs d'une seule qualité, comme sur certaines sources arabes : pour ceux-là, utilise « Taille des .mp4 » ci-dessous.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Picker("Format des fichiers", selection: $dlFormat) {
                         Text("TS (stable)").tag("ts")
                         Text("MP4 (expérimental)").tag("mp4")
