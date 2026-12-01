@@ -231,7 +231,9 @@ enum Franime {
             let eps = s["episodes"] as? [[String: Any]] ?? []
             for (ei, e) in eps.enumerated() {
                 let lang = e["lang"] as? [String: Any]
-                let l = present(lang?[pref]) ? pref : (present(lang?[pref == "vf" ? "vo" : "vf"]) ? (pref == "vf" ? "vo" : "vf") : pref)
+                func has(_ k: String) -> Bool { ((lang?[k] as? [String: Any])?["lecteurs"] as? [Any])?.isEmpty == false }
+                let other = pref == "vf" ? "vo" : "vf"
+                let l = has(pref) ? pref : (has(other) ? other : pref)
                 let href = "\(base)?s=\(si + 1)&ep=\(ei + 1)&lang=\(l)&anime_id=\(a["id"] ?? "")"
                 out.append(Episode(title: "Épisode \(ei + 1)" + (l == "vo" ? " (VOSTFR)" : " (VF)"), href: href))
             }
