@@ -110,10 +110,75 @@ enum Franime {
         }
         lastLog.append("Sitemap : \(files) fichier(s), \(out.count) séries")
         if out.isEmpty {
-            // Repli : la page d'accueil (liens /anime/<série> avec affiche)
-            for c in await Scraper.cards(from: root) where slug(of: c.href) != nil && seen.insert(c.href).inserted { out.append(c) }
-            lastLog.append("Repli page d'accueil : \(out.count) séries")
+            // Repli : liens /anime/<série> de l'accueil et de pages de liste probables, adresses ramenées à la série
+            var bySlug: [String: Card] = [:]
+            func add(_ cs: [Card]) {
+                for c in cs {
+                    guard let sl = slug(of: c.href) else { continue }
+                    if let old = bySlug[sl], old.href.contains("anime_id="), !c.href.contains("anime_id=") { continue }
+                    var c = c
+                    if let u = URL(string: c.href), var comp = URLComponents(url: u, resolvingAgainstBaseURL: false) {
+                        let id = comp.queryItems?.first { $0.name == "anime_id" }
+                        comp.queryItems = id.map { [$0] }
+                        c.href = comp.url?.absoluteString ?? c.href
+                    }
+                    bySlug[sl] = c
+                }
+            }
+            for path in ["/", "/anime", "/animes", "/catalogue", "/recherche", "/search", "/liste"] {
+                guard let u = URL(string: path, relativeTo: root)?.absoluteURL else { continue }
+                let before = bySlug.count
+                add(await Scraper.cards(from: u))
+                lastLog.append("Page \(path) : +\(bySlug.count - before) (total \(bySlug.count))")
+            }
+            // Appels réseau de l'accueil : on cherche une liste JSON complète
+            let apiCards = await harvestAPI(root: root, browser: b)
+            add(apiCards)
+            lastLog.append("API : +\(apiCards.count) → total \(bySlug.count)")
+            out = bySlug.values.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }
+        return out
+    }
+
+    /// Relève les appels fetch/XHR de l'accueil, les rejoue, et cherche dans le JSON des objets { slug, titre }.
+    @MainActor
+    static func harvestAPI(root: URL, browser b: HiddenBrowser) async -> [Card] {
+        await b.load(root, timeout: 25)
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        let js = "JSON.stringify(performance.getEntriesByType('resource').filter(function(r){return r.initiatorType==='fetch'||r.initiatorType==='xmlhttprequest';}).map(function(r){return r.name;}))"
+        guard let raw = (try? await b.web.evaluateJavaScript(js)) as? String,
+              let urls = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String] else { lastLog.append("Appels réseau : illisibles"); return [] }
+        lastLog.append("Appels réseau (\(urls.count)) :")
+        var cards: [Card] = []
+        var seen = Set<String>()
+        for u in urls.prefix(15) where seen.insert(u).inserted {
+            guard let url = URL(string: u) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue(root.absoluteString, forHTTPHeaderField: "Referer")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req) else { lastLog.append("  ✗ \(u)"); continue }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let found = (try? JSONSerialization.jsonObject(with: data)).map { harvest($0, root: root) } ?? []
+            lastLog.append("  \(code) \(data.count) o, \(found.count) séries  \(u)")
+            cards += found
+        }
+        return cards
+    }
+
+    static func harvest(_ any: Any, root: URL) -> [Card] {
+        var out: [Card] = []
+        func walk(_ v: Any) {
+            if let a = v as? [Any] { a.forEach(walk) }
+            else if let d = v as? [String: Any] {
+                let sl = (d["slug"] ?? d["uid"] ?? d["url"]) as? String
+                let t = (d["title"] ?? d["titre"] ?? d["name"] ?? d["nom"]) as? String
+                if let sl, let t, !sl.contains(" "), !sl.isEmpty {
+                    let path = sl.hasPrefix("/") ? sl : "/anime/\(sl)"
+                    if let u = URL(string: path, relativeTo: root)?.absoluteURL { out.append(Card(title: t, href: u.absoluteString, poster: nil)) }
+                } else { d.values.forEach(walk) }
+            }
+        }
+        walk(any)
         return out
     }
 
