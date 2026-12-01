@@ -451,3 +451,44 @@ enum NetProbe {
         return log.joined(separator: "\n")
     }
 }
+
+/// Diagnostic du chiffrement : liste les scripts d'une page, les télécharge et en extrait les passages liés au déchiffrement
+/// (encryptedData, decrypt, AES, importKey…), pour comprendre comment le site lit ses propres données.
+enum CryptoProbe {
+    @MainActor
+    static func run(_ url: URL) async -> String {
+        var log: [String] = ["Page : \(url.absoluteString)"]
+        let b = HiddenBrowser()
+        defer { b.close() }
+        await b.load(url, timeout: 30)
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        let js = "JSON.stringify([].slice.call(document.scripts).map(function(s){return s.src;}).filter(function(x){return x;}))"
+        guard let raw = (try? await b.web.evaluateJavaScript(js)) as? String,
+              let srcs = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String] else { return "Scripts illisibles" }
+        log.append("Scripts : \(srcs.count)")
+        let keys = ["encryptedData", "decrypt", "importKey", "createDecipher", "CryptoJS", "AES-", "\"iv\""]
+        var found = 0
+        for s in srcs {
+            guard let u = URL(string: s) else { continue }
+            var req = URLRequest(url: u, timeoutInterval: 30)
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            guard let (data, _) = try? await URLSession.shared.data(for: req), data.count < 6_000_000,
+                  let text = String(data: data, encoding: .utf8) else { continue }
+            var hits: [String] = []
+            for k in keys {
+                var from = text.startIndex
+                var n = 0
+                while n < 2, let r = text.range(of: k, range: from..<text.endIndex) {
+                    let a = text.index(r.lowerBound, offsetBy: -220, limitedBy: text.startIndex) ?? text.startIndex
+                    let e = text.index(r.upperBound, offsetBy: 320, limitedBy: text.endIndex) ?? text.endIndex
+                    hits.append("[\(k)] …" + text[a..<e].replacingOccurrences(of: "\n", with: " ") + "…")
+                    from = r.upperBound
+                    n += 1
+                }
+            }
+            log.append("• \(s.suffix(70)) (\(data.count / 1000) ko) : \(hits.count) passage(s)")
+            if !hits.isEmpty && found < 4 { log.append(hits.prefix(5).joined(separator: "\n")); found += 1 }
+        }
+        return log.joined(separator: "\n")
+    }
+}
