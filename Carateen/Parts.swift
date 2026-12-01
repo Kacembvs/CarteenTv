@@ -86,6 +86,25 @@ enum Suggestions {
 
     static func get(_ href: String) -> [Card] { store[href] ?? [] }
 
+    /// Suggestions avec le vrai titre et la vraie affiche du catalogue quand la série y est connue
+    /// (le texte lu sur la page mélange titre, type, année et numéro d'épisode)
+    static func resolved(_ href: String) -> [Card] {
+        let raw = get(href)
+        guard !raw.isEmpty else { return [] }
+        func key(_ h: String) -> String { h.replacingOccurrences(of: "/+$", with: "", options: .regularExpression) }
+        var known: [String: Card] = [:]
+        for c in Cache.cards(.cartoony) { known[key(c.href)] = c }
+        return raw.map { c in
+            if var k = known[key(c.href)] { if k.poster == nil { k.poster = c.poster }; return k }
+            var c = c
+            c.title = c.title.replacingOccurrences(of: "\\d+\\s*حلقة|فيلم|مسلسل|مدبلج|مترجم|•|\\b(19|20)\\d{2}\\b", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s{2,}", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            if c.title.isEmpty { c.title = "Série" }
+            return c
+        }
+    }
+
     static func set(_ href: String, json: String) {
         guard let d = json.data(using: .utf8),
               let arr = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]], !arr.isEmpty else { return }

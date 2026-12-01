@@ -586,8 +586,12 @@ struct ShowView: View {
     }
     private var watchedCount: Int { eps.filter { lib.isWatched($0.id) }.count }
 
+    /// Page sans épisode : le site la lit comme un film (une seule entrée « Film »)
+    private var isSingleFilm: Bool { eps.count == 1 && eps[0].title == "Film" && eps[0].href == card.href }
+
     private var subtitle: String {
         if loading { return "Chargement…" }
+        if isSingleFilm { return "Film" }
         if card.isMovie { return eps.count > 1 ? "Film · \(eps.count) parties" : "Film" }
         return "\(eps.count) épisodes · \(watchedCount) vus"
     }
@@ -622,7 +626,7 @@ struct ShowView: View {
                         .font(.caption2.weight(.heavy)).tracking(2).foregroundStyle(.secondary)
                     Text(card.title).font(.title2.bold()).lineLimit(3)
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                    if !card.isMovie, !eps.isEmpty {
+                    if !card.isMovie, !isSingleFilm, !eps.isEmpty {
                         ProgressView(value: Double(watchedCount), total: Double(eps.count)).tint(theme.accent)
                     }
                 }
@@ -701,7 +705,7 @@ struct ShowView: View {
                     }
                 }
 
-                Text(card.isMovie ? "Film" : "Épisodes").font(.title3.bold())
+                Text(card.isMovie || isSingleFilm ? "Film" : "Épisodes").font(.title3.bold())
                 if showFetch && eps.isEmpty {
                     EpisodeFetchPanel(card: card) {
                         eps = Cache.episodes(card.href)
@@ -785,7 +789,7 @@ struct ShowView: View {
             }
         }
         .refreshable { await reloadEpisodes(force: true) }
-        .task { childAllowed = Parental.allowed.contains(card.href); similar = Suggestions.get(card.href); await reloadEpisodes(); similar = Suggestions.get(card.href) }
+        .task { childAllowed = Parental.allowed.contains(card.href); similar = Suggestions.resolved(card.href); await reloadEpisodes(); similar = Suggestions.resolved(card.href) }
         .onReceive(Playback.shared.$site) { s in
             // le navigateur du site vient d'être fermé : on relit les épisodes (la vérification a pu être passée)
             if s == nil && card.source.playsInBrowser {
