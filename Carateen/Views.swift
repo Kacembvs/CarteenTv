@@ -537,6 +537,7 @@ struct ShowView: View {
     @State private var eps: [Episode] = []
     @State private var loading = true
     @State private var needsCheck = false
+    @State private var similar: [Card] = []
     @State private var showFetch = false
     @State private var descending = false
     @State private var seasonSel: String?
@@ -751,6 +752,17 @@ struct ShowView: View {
                         EpisodeRow(ep: ep, card: card, queue: eps, isNext: started && ep.id == resumeEp?.id)
                     }
                 }
+                if !similar.isEmpty {
+                    Text("Séries similaires").font(.headline).padding(.top, 12)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(similar) { c in
+                                NavigationLink(value: c) { PosterCard(card: c).frame(width: 110).contentShape(Rectangle()) }
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
                 }
                 .padding()
             }
@@ -773,7 +785,7 @@ struct ShowView: View {
             }
         }
         .refreshable { await reloadEpisodes(force: true) }
-        .task { childAllowed = Parental.allowed.contains(card.href); await reloadEpisodes() }
+        .task { childAllowed = Parental.allowed.contains(card.href); similar = Suggestions.get(card.href); await reloadEpisodes(); similar = Suggestions.get(card.href) }
         .onReceive(Playback.shared.$site) { s in
             // le navigateur du site vient d'être fermé : on relit les épisodes (la vérification a pu être passée)
             if s == nil && card.source.playsInBrowser {

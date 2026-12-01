@@ -75,3 +75,27 @@ enum PartGroups {
         return memo
     }
 }
+
+/// Séries similaires proposées par la page d'une série (Cartoony), gardées sur le téléphone
+enum Suggestions {
+    private static var file: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("suggestions.json") }
+    private static var store: [String: [Card]] = {
+        guard let d = try? Data(contentsOf: file), let m = try? JSONDecoder().decode([String: [Card]].self, from: d) else { return [:] }
+        return m
+    }()
+
+    static func get(_ href: String) -> [Card] { store[href] ?? [] }
+
+    static func set(_ href: String, json: String) {
+        guard let d = json.data(using: .utf8),
+              let arr = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]], !arr.isEmpty else { return }
+        let cards: [Card] = arr.compactMap { o in
+            guard let h = o["href"] as? String, h != href else { return nil }
+            let p = o["poster"] as? String
+            return Card(title: (o["title"] as? String) ?? "Série", href: h, poster: (p?.isEmpty == false) ? p : nil)
+        }
+        guard !cards.isEmpty else { return }
+        store[href] = cards
+        if let d = try? JSONEncoder().encode(store) { try? d.write(to: file, options: .atomic) }
+    }
+}

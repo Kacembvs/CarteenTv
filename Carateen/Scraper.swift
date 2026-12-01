@@ -446,6 +446,10 @@ enum Scraper {
         let s = await b.poll(source.episodesScript, maxWait: source == .nakanime ? 25 : 12) { json in
             (((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [Any])?.count ?? 0) >= 1
         }
+        if source == .cartoony,
+           let sg = (try? await b.web.evaluateJavaScript("JSON.stringify(window.__csSuggest||[])")) as? String {
+            Suggestions.set(url.absoluteString, json: sg)
+        }
         let n = ((try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [Any])?.count ?? 0
         await Activity.episodes.sub(0.95, n > 0 ? "\(n) épisodes trouvés" : "Aucun épisode trouvé")
         guard let d = s.data(using: .utf8), var arr = try? JSONDecoder().decode([Episode].self, from: d) else { return [] }
