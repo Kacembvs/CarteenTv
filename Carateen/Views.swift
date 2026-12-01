@@ -1321,6 +1321,7 @@ struct SettingsView: View {
                     Button("Tester le catalogue Arabic Toons") { run { await testCatalog(.arabicToons) } }
                     Button("Tester le catalogue Nakanime") { run { await testCatalog(.nakanime) } }
                     Button("Tester le catalogue Anisama") { run { await testCatalog(.anisama) } }
+                    Button("Relever franime.fr (diagnostic)") { run { await FranimeProbe.run() } }
                     Button("Vérifier les sources (routage, motifs, scripts)") { run { SourceSelfTest.run() } }
                     Button("Vider le cache du catalogue") {
                         for src in Source.allCases { UserDefaults.standard.removeObject(forKey: src.cacheKey) }
