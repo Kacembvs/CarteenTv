@@ -161,9 +161,62 @@ enum Franime {
             let found = (try? JSONSerialization.jsonObject(with: data)).map { harvest($0, root: root) } ?? []
             lastLog.append("  \(code) \(data.count) o, \(found.count) séries  \(u)")
             if data.count > 1_000_000, let j = try? JSONSerialization.jsonObject(with: data) { lastLog.append("Forme :\n" + describe(j)) }
-            if data.count > 1_000_000 { cards += found }   // seule la grande liste fait foi (annonces et calendrier ne sont pas le catalogue)
+            if data.count > 1_000_000 { cards += found; try? data.write(to: apiFile, options: .atomic) }   // seule la grande liste fait foi (annonces et calendrier ne sont pas le catalogue)
         }
         return cards
+    }
+
+    static var apiFile: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("franime.animes.json")
+    }
+
+    /// Liste complète de l'API (disque, rafraîchie après 12 h)
+    static func loadAPI() async -> [[String: Any]] {
+        let fm = FileManager.default
+        let age = (try? fm.attributesOfItem(atPath: apiFile.path))?[.modificationDate] as? Date
+        var data = (age.map { Date().timeIntervalSince($0) < 12 * 3600 } ?? false) ? try? Data(contentsOf: apiFile) : nil
+        if data == nil, let url = URL(string: "https://api.franime.fr/api/animes") {
+            var req = URLRequest(url: url, timeoutInterval: 60)
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://franime.fr/", forHTTPHeaderField: "Referer")
+            if let (d, _) = try? await URLSession.shared.data(for: req) { data = d; try? d.write(to: apiFile, options: .atomic) }
+        }
+        if data == nil { data = try? Data(contentsOf: apiFile) }
+        guard let data, let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    private static func present(_ v: Any?) -> Bool {
+        guard let v, !(v is NSNull) else { return false }
+        if let a = v as? [Any] { return !a.isEmpty }
+        if let d = v as? [String: Any] { return !d.isEmpty }
+        if let s = v as? String { return !s.isEmpty }
+        return true
+    }
+
+    /// Épisodes de toutes les saisons, depuis l'API : …/anime/<série>?s=<saison>&ep=<n>&lang=<vf|vo>&anime_id=<id>
+    static func episodes(from url: URL) async -> [Episode] {
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let sl = slug(of: url.absoluteString)
+        let wantId = comps?.queryItems?.first { $0.name == "anime_id" }?.value
+        let all = await loadAPI()
+        guard let a = all.first(where: { d in
+            if let w = wantId { return "\(d["id"] ?? "")" == w }
+            return (titleOf(d).map(slugify)) == sl
+        }), let seasons = a["saisons"] as? [[String: Any]] else { lastLog.append("Série introuvable dans l'API"); return [] }
+        let pref = (UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf") == "vostfr" ? "vo" : "vf"
+        let base = "https://franime.fr/anime/\(sl ?? slugify(titleOf(a) ?? ""))"
+        var out: [Episode] = []
+        for (si, s) in seasons.enumerated() {
+            let eps = s["episodes"] as? [[String: Any]] ?? []
+            for (ei, e) in eps.enumerated() {
+                let lang = e["lang"] as? [String: Any]
+                let l = present(lang?[pref]) ? pref : (present(lang?[pref == "vf" ? "vo" : "vf"]) ? (pref == "vf" ? "vo" : "vf") : pref)
+                let href = "\(base)?s=\(si + 1)&ep=\(ei + 1)&lang=\(l)&anime_id=\(a["id"] ?? "")"
+                out.append(Episode(title: "Épisode \(ei + 1)" + (l == "vo" ? " (VOSTFR)" : " (VF)"), href: href))
+            }
+        }
+        return out
     }
 
     /// « As a Reincarnated Aristocrat, I’ll Use… » → « as-a-reincarnated-aristocrat-ill-use… » (schéma des adresses du site)
@@ -227,7 +280,7 @@ enum Franime {
         let pad = String(repeating: "  ", count: depth + 2)
         if let a = v as? [Any] { return "[\(a.count)]" + (a.first.map { " " + describe($0, depth: depth) } ?? "") }
         if let d = v as? [String: Any] {
-            guard depth < 3 else { return "{…\(d.count) clés}" }
+            guard depth < 6 else { return "{…\(d.count) clés}" }
             return "{\n" + d.keys.sorted().prefix(25).map { k in "\(pad)\(k): \(describe(d[k]!, depth: depth + 1))" }.joined(separator: "\n") + "\n}"
         }
         return String("\(v)".prefix(60))

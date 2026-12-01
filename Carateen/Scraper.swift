@@ -420,6 +420,7 @@ enum Scraper {
         let source = Source.of(url.absoluteString)
         if source == .arabicToons { return await ArabicToons.episodes(from: url) }
         if source == .nakanime { return await nakanimeEpisodes(from: url) }
+        if source == .franime { return await Franime.episodes(from: url) }
         let b = HiddenBrowser()
         defer { b.close() }
         await Activity.episodes.sub(0.1, "Ouverture de la page \(source.label)…")
