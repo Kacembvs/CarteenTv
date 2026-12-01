@@ -237,6 +237,13 @@ extension Scripts {
 
       var eps = cand.filter(function (c) { return c.ep; });
       if (!eps.length) eps = cand.filter(function (c) { return c.child; });
+      // Écarte les épisodes d'autres séries (blocs « derniers épisodes », « similaires ») : l'adresse doit contenir le numéro de la série
+      var idm = location.pathname.match(/\/(\d+)(?:\/|$)/);
+      if (idm) {
+        var idRx = new RegExp('(^|[\\/=?&_-])' + idm[1] + '($|[\\/&?#_-])');
+        var own = eps.filter(function (c) { return idRx.test(c.href.slice(location.origin.length)); });
+        if (own.length >= 2) eps = own;
+      }
       return JSON.stringify(eps.map(function (c) { return { title: c.title, href: c.href }; }));
     })()
     """#
