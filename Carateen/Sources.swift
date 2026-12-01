@@ -86,7 +86,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .carateen: return "!!document.getElementById('allShowsGrid')"
         case .nakanime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
         case .anisama: return "document.querySelectorAll('a[href*=\"/catalogue/\"]').length > 2"
-        case .franime: return "document.querySelectorAll('a[href*=\\"/anime/\\"]').length > 2"
+        case .franime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
         case .cartoony, .arabicToons: return "document.querySelectorAll('a img').length > 3"
         }
     }
