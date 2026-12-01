@@ -537,6 +537,7 @@ struct ShowView: View {
     @State private var eps: [Episode] = []
     @State private var loading = true
     @State private var needsCheck = false
+    @State private var similar: [Card] = []
     @State private var showFetch = false
     @State private var descending = false
     @State private var seasonSel: String?
@@ -585,8 +586,12 @@ struct ShowView: View {
     }
     private var watchedCount: Int { eps.filter { lib.isWatched($0.id) }.count }
 
+    /// Page sans épisode : le site la lit comme un film (une seule entrée « Film »)
+    private var isSingleFilm: Bool { eps.count == 1 && eps[0].title == "Film" && eps[0].href == card.href }
+
     private var subtitle: String {
         if loading { return "Chargement…" }
+        if isSingleFilm { return "Film" }
         if card.isMovie { return eps.count > 1 ? "Film · \(eps.count) parties" : "Film" }
         return "\(eps.count) épisodes · \(watchedCount) vus"
     }
@@ -621,7 +626,7 @@ struct ShowView: View {
                         .font(.caption2.weight(.heavy)).tracking(2).foregroundStyle(.secondary)
                     Text(card.title).font(.title2.bold()).lineLimit(3)
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                    if !card.isMovie, !eps.isEmpty {
+                    if !card.isMovie, !isSingleFilm, !eps.isEmpty {
                         ProgressView(value: Double(watchedCount), total: Double(eps.count)).tint(theme.accent)
                     }
                 }
@@ -648,7 +653,7 @@ struct ShowView: View {
         }
         loading = eps.isEmpty
         Activity.episodes.begin("Lecture des épisodes", steps: 1)
-        let fresh = await Scraper.episodes(from: u)
+        let fresh = await Scraper.episodes(for: card)
         Activity.episodes.end()
         if !fresh.isEmpty {
             eps = fresh
@@ -700,7 +705,7 @@ struct ShowView: View {
                     }
                 }
 
-                Text(card.isMovie ? "Film" : "Épisodes").font(.title3.bold())
+                Text(card.isMovie || isSingleFilm ? "Film" : "Épisodes").font(.title3.bold())
                 if showFetch && eps.isEmpty {
                     EpisodeFetchPanel(card: card) {
                         eps = Cache.episodes(card.href)
@@ -751,6 +756,17 @@ struct ShowView: View {
                         EpisodeRow(ep: ep, card: card, queue: eps, isNext: started && ep.id == resumeEp?.id)
                     }
                 }
+                if !similar.isEmpty {
+                    Text("Séries similaires").font(.headline).padding(.top, 12)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(similar) { c in
+                                NavigationLink(value: c) { PosterCard(card: c).frame(width: 110).contentShape(Rectangle()) }
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
                 }
                 .padding()
             }
@@ -773,7 +789,7 @@ struct ShowView: View {
             }
         }
         .refreshable { await reloadEpisodes(force: true) }
-        .task { childAllowed = Parental.allowed.contains(card.href); await reloadEpisodes() }
+        .task { childAllowed = Parental.allowed.contains(card.href); similar = Suggestions.resolved(card.href); await reloadEpisodes(); similar = Suggestions.resolved(card.href) }
         .onReceive(Playback.shared.$site) { s in
             // le navigateur du site vient d'être fermé : on relit les épisodes (la vérification a pu être passée)
             if s == nil && card.source.playsInBrowser {
@@ -1195,8 +1211,11 @@ struct SettingsView: View {
     @AppStorage("baseURL.arabictoons") private var baseURLArabic = "https://arabic-toons.com/"
     @AppStorage("baseURL.nakanime") private var baseURLNakanime = "https://nakanime.tv/"
     @AppStorage("baseURL.anisama") private var baseURLAnisama = "https://anisama.fr/catalogue/"
+    @AppStorage("baseURL.franime") private var baseURLFranime = "https://franime.fr/"
+    @AppStorage("franime.host") private var franimeHost = "auto"
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
+    @AppStorage("splash") private var splash = true
     @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("introLen") private var introLen = 85
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
@@ -1245,6 +1264,7 @@ struct SettingsView: View {
                     Picker("Lecteur par défaut", selection: $playerRaw) {
                         ForEach(PlayerPref.allCases) { Text($0.label).tag($0.rawValue) }
                     }
+                    Toggle("Animation au démarrage", isOn: $splash)
                     Toggle("Épisode suivant automatique", isOn: $autoNext)
                         .tint((AppTheme(rawValue: themeRaw) ?? .netflix).controlTint)
                     Picker("Carte « Épisode suivant »", selection: $nextLead) {
@@ -1312,6 +1332,12 @@ struct SettingsView: View {
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Catalogue Anisama", text: $baseURLAnisama)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Catalogue Franime", text: $baseURLFranime)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Picker("Hébergeur Franime", selection: $franimeHost) {
+                        Text("Automatique").tag("auto")
+                        ForEach(Franime.hosts, id: \.self) { Text($0.capitalized).tag($0) }
+                    }
                 }
                 Section("Diagnostic") {
                     TextField("URL d'une page (série ou épisode)", text: $testURL)
@@ -1321,6 +1347,8 @@ struct SettingsView: View {
                     Button("Tester le catalogue Arabic Toons") { run { await testCatalog(.arabicToons) } }
                     Button("Tester le catalogue Nakanime") { run { await testCatalog(.nakanime) } }
                     Button("Tester le catalogue Anisama") { run { await testCatalog(.anisama) } }
+                    Button("Tester le catalogue Franime") { run { await testCatalog(.franime) } }
+                    Button("Relever franime.fr (diagnostic)") { run { await FranimeProbe.run() } }
                     Button("Vérifier les sources (routage, motifs, scripts)") { run { SourceSelfTest.run() } }
                     Button("Vider le cache du catalogue") {
                         for src in Source.allCases { UserDefaults.standard.removeObject(forKey: src.cacheKey) }
@@ -1391,6 +1419,7 @@ struct SettingsView: View {
         return "\(s.label) : \(c.count) programmes (\(c.count - films) séries, \(films) films)\n"
             + c.prefix(8).map { "• \($0.title) [\($0.isMovie ? "film" : "série")]\n  \($0.href)" }.joined(separator: "\n")
             + (s == .nakanime ? "\n\nJournal :\n" + Nakanime.lastLog.joined(separator: "\n") : "")
+            + (s == .franime ? "\n\nJournal :\n" + Franime.lastLog.joined(separator: "\n") : "")
     }
 
     private func run(_ work: @escaping () async -> String) {

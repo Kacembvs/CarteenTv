@@ -405,6 +405,7 @@ enum Scraper {
     static func catalog(for s: Source) async -> [Card] {
         if s == .nakanime { return await Nakanime.fullCatalog(s.catalogURLs) }
         if s == .anisama, let u = s.catalogURLs.first { return await Anisama.cards(base: u) }
+        if s == .franime, let u = s.catalogURLs.first { return await Franime.cards(base: u) }
         var out: [Card] = []
         var seen = Set<String>()
         let urls = s.catalogURLs
@@ -415,10 +416,27 @@ enum Scraper {
         return out
     }
 
+    /// Épisodes d'une fiche ; pour une série regroupée (parties arabes), ceux de toutes les parties, marqués « Saison N »
+    static func episodes(for card: Card) async -> [Episode] {
+        guard let parts = PartGroups.parts[card.href] else {
+            guard let u = URL(string: card.href) else { return [] }
+            return await episodes(from: u)
+        }
+        var out: [Episode] = []
+        for p in parts {
+            guard let u = URL(string: p.href) else { continue }
+            var es = await episodes(from: u)
+            for i in es.indices { es[i].part = p.label }
+            out += es
+        }
+        return out
+    }
+
     static func episodes(from url: URL) async -> [Episode] {
         let source = Source.of(url.absoluteString)
         if source == .arabicToons { return await ArabicToons.episodes(from: url) }
         if source == .nakanime { return await nakanimeEpisodes(from: url) }
+        if source == .franime { return await Franime.episodes(from: url) }
         let b = HiddenBrowser()
         defer { b.close() }
         await Activity.episodes.sub(0.1, "Ouverture de la page \(source.label)…")
@@ -427,6 +445,10 @@ enum Scraper {
         // On attend qu'au moins un épisode soit réellement présent (la longueur du JSON « [] » ne compte pas)
         let s = await b.poll(source.episodesScript, maxWait: source == .nakanime ? 25 : 12) { json in
             (((try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [Any])?.count ?? 0) >= 1
+        }
+        if source == .cartoony,
+           let sg = (try? await b.web.evaluateJavaScript("JSON.stringify(window.__csSuggest||[])")) as? String {
+            Suggestions.set(url.absoluteString, json: sg)
         }
         let n = ((try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [Any])?.count ?? 0
         await Activity.episodes.sub(0.95, n > 0 ? "\(n) épisodes trouvés" : "Aucun épisode trouvé")
@@ -510,9 +532,15 @@ enum Scraper {
         var checked = Set<String>()
         var shortClip: (url: URL, referer: String, cookies: String?)?
         var waited = 0.0
-        while waited < 30 {
+        let franime = Source.of(url.absoluteString) == .franime
+        let maxWait = franime ? 55.0 : 30.0
+        while waited < maxWait {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 0.5
+            if franime && b.sniffed.isEmpty {
+                let lang = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "lang" }?.value ?? "vf"
+                await Franime.drive(b, waited: waited, lang: lang == "vf" ? "vf" : "vostfr")
+            }
             lastCandidates = b.sniffed.map { $0.url }
             lastFrames = b.frames
             if !b.sniffed.isEmpty { b.web.pauseAllMediaPlayback { } }   // flux repéré : la page cachée n'a plus à lire quoi que ce soit

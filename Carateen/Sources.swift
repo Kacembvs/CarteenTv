@@ -3,7 +3,7 @@ import JavaScriptCore
 
 /// Sources de contenu. La source d'un programme ou d'un épisode se déduit du NOM D'HÔTE de son URL.
 enum Source: String, CaseIterable, Identifiable, Codable {
-    case carateen, cartoony, arabicToons, nakanime, anisama
+    case carateen, cartoony, arabicToons, nakanime, anisama, franime
 
     var id: String { rawValue }
     var label: String {
@@ -13,6 +13,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "Arabic Toons"
         case .nakanime: return "Nakanime"
         case .anisama: return "Anisama"
+        case .franime: return "Franime"
         }
     }
     var defaultURL: String {
@@ -22,6 +23,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "https://arabic-toons.com/"
         case .nakanime: return "https://nakanime.tv/"
         case .anisama: return "https://anisama.fr/catalogue/"
+        case .franime: return "https://franime.fr/"
         }
     }
     /// Clé de réglage de l'URL du catalogue (« baseURL » conservée pour Carateen : réglage existant)
@@ -32,6 +34,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "baseURL.arabictoons"
         case .nakanime: return "baseURL.nakanime"
         case .anisama: return "baseURL.anisama"
+        case .franime: return "baseURL.franime"
         }
     }
     var cacheKey: String {
@@ -41,6 +44,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "cards.cache.arabictoons"
         case .nakanime: return "cards.cache.nakanime"
         case .anisama: return "cards.cache.anisama"
+        case .franime: return "cards.cache.franime"
         }
     }
     var baseURL: String {
@@ -63,6 +67,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         if host.contains("arabic-toons") { return .arabicToons }
         if host.contains("nakanime") { return .nakanime }
         if host.contains("anisama") { return .anisama }
+        if host.contains("franime") { return .franime }
         if host.contains("cartoony") { return .cartoony }
         return .carateen
     }
@@ -73,7 +78,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
     /// Pas de téléchargement hors-ligne quand il n'y a pas de flux directement fourni
     var supportsDownload: Bool { !playsInBrowser }
     /// Le script d'extraction renvoie déjà les épisodes dans le bon ordre (saisons comprises) : pas de tri par numéro
-    var scriptOrdersEpisodes: Bool { self == .nakanime || self == .anisama }
+    var scriptOrdersEpisodes: Bool { self == .nakanime || self == .anisama || self == .franime }
 
     // Scripts d'extraction (navigateur caché). Arabic Toons lit le HTML directement (ArabicToons.swift) : ses scripts ne servent pas.
     var readyScript: String {
@@ -81,6 +86,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .carateen: return "!!document.getElementById('allShowsGrid')"
         case .nakanime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
         case .anisama: return "document.querySelectorAll('a[href*=\"/catalogue/\"]').length > 2"
+        case .franime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
         case .cartoony, .arabicToons: return "document.querySelectorAll('a img').length > 3"
         }
     }
@@ -90,6 +96,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .carateen: return Scripts.cards
         case .nakanime: return Scripts.nakanimeCards
         case .anisama: return Scripts.cartoonyCards
+        case .franime: return Scripts.cartoonyCards
         case .cartoony, .arabicToons: return Scripts.cartoonyCards
         }
     }
@@ -100,6 +107,9 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .anisama:
             let l = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"
             return "window.__anisLang='\(l == "vostfr" ? "vostfr" : "vf")';" + Scripts.anisamaEpisodes
+        case .franime:
+            let l = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"
+            return "window.__frLang='\(l == "vostfr" ? "vostfr" : "vf")';" + Scripts.franimeEpisodes
         case .cartoony, .arabicToons: return Scripts.cartoonyEpisodes
         }
     }
@@ -203,13 +213,37 @@ extension Scripts {
       var cur = location.href.split('#')[0];
       var base = cur.split(/[?#]/)[0].replace(/\/+$/, '');
       var epRx = /حلقة|الحلقة|episode|\bep\b|\/ep[-_\/]?\d+|[?&]ep(isode)?=\d+/i;
+      var t0 = window.__epT0 = window.__epT0 || Date.now();
       var seen = {}, cand = [];
       function clean(t) { return (t || '').replace(/\s+/g, ' ').trim(); }
+
+      // Bloc « séries similaires » (مسلسلات مشابهة) : ce ne sont pas des épisodes de cette page
+      var sim = [];
+      [].slice.call(document.querySelectorAll('h1,h2,h3,h4,h5,h6,div,span,p')).forEach(function (h) {
+        if (h.children.length || h.textContent.length > 40 || !/مشابه|similar|related/i.test(h.textContent)) return;
+        var box = h.parentElement;
+        for (var d = 0; box && d < 5; d++) {
+          if (box.querySelectorAll('a[href*="/watch/"]').length >= 3) break;
+          box = box.parentElement;
+        }
+        if (box) [].slice.call(box.querySelectorAll('a[href]')).forEach(function (a) { sim.push(a); });
+      });
+      var sug = [], sseen = {};
+      sim.forEach(function (a) {
+        var h = a.href;
+        if (h.indexOf(location.origin) !== 0 || sseen[h]) return;
+        var im = a.querySelector('img');
+        if (!im) return;
+        sseen[h] = 1;
+        var t = clean(im.getAttribute('alt') || a.getAttribute('aria-label') || a.getAttribute('title') || a.textContent);
+        sug.push({ title: t || 'Série', href: h, poster: im.currentSrc || im.getAttribute('src') || im.getAttribute('data-src') || '' });
+      });
+      window.__csSuggest = sug;
 
       document.querySelectorAll('a[href]').forEach(function (a) {
         var h = a.href;
         if (h.indexOf(location.origin) !== 0 || seen[h] || h.split('#')[0] === cur) return;
-        if (a.closest('header,nav,footer')) return;
+        if (a.closest('header,nav,footer') || sim.indexOf(a) >= 0) return;
 
         var t = '';
         var els = a.querySelectorAll('small,span,p,h1,h2,h3,h4,h5,h6');
@@ -227,6 +261,18 @@ extension Scripts {
 
       var eps = cand.filter(function (c) { return c.ep; });
       if (!eps.length) eps = cand.filter(function (c) { return c.child; });
+      // Écarte les épisodes d'autres séries : l'adresse doit contenir le numéro de la série
+      var idm = location.pathname.match(/\/(\d+)(?:\/|$)/);
+      if (idm) {
+        var idRx = new RegExp('(^|[\\/=?&_-])' + idm[1] + '($|[\\/&?#_-])');
+        var own = eps.filter(function (c) { return idRx.test(c.href.slice(location.origin.length)); });
+        if (own.length >= 2) eps = own;
+      }
+      // Aucun épisode : c'est un film (la page elle-même se lit). On laisse 5 s à la liste pour s'afficher avant de conclure.
+      if (!eps.length) {
+        if (Date.now() - t0 < 5000) return '[]';
+        return JSON.stringify([{ title: 'Film', href: cur }]);
+      }
       return JSON.stringify(eps.map(function (c) { return { title: c.title, href: c.href }; }));
     })()
     """#

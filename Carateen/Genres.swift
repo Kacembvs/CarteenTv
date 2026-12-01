@@ -48,6 +48,13 @@ final class GenreStore: ObservableObject {
         return count.filter { $0.value >= 3 }.sorted { $0.value > $1.value }.map { $0.key }
     }
 
+    /// Genres fournis directement par un site (Franime) : pas besoin de les chercher sur AniList
+    func merge(_ m: [String: [String]]) {
+        guard !m.isEmpty else { return }
+        for (k, v) in m { map[k] = v }
+        save()
+    }
+
     func has(_ card: Card, genre: String) -> Bool { map[card.href]?.contains(genre) ?? false }
 
     private func save() {
