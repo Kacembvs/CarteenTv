@@ -1200,7 +1200,6 @@ struct SettingsView: View {
     @AppStorage("nextLead") private var nextLead = 20
     @AppStorage("introLen") private var introLen = 85
     @AppStorage("anisama.lang") private var anisamaLang = "vf"
-    @AppStorage("anisama.catalog") private var anisamaCatalog = "vf"
     @AppStorage("dlfile") private var dlFile = false
     @AppStorage("dlsize") private var dlSize = "orig"
     @AppStorage("dlformat") private var dlFormat = "ts"
@@ -1264,15 +1263,11 @@ struct SettingsView: View {
                     Text("Le bouton n'apparaît que pendant ce début d'épisode et saute jusqu'à cet instant, pas au-delà.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Picker("Langue Anisama", selection: $anisamaLang) {
-                        Text("VF (sinon VOSTFR)").tag("vf")
-                        Text("VOSTFR (sinon VF)").tag("vostfr")
-                    }
-                    Picker("Catalogue Anisama", selection: $anisamaCatalog) {
-                        Text("Séries en français (VF)").tag("vf")
-                        Text("Séries en VOSTFR").tag("vostfr")
+                        Text("Français (VF)").tag("vf")
+                        Text("VOSTFR").tag("vostfr")
                         Text("Tout afficher").tag("all")
                     }
-                    Text("Le catalogue ne dit pas la langue : elle est lue sur la fiche de chaque série au fil du défilement. Les séries pas encore vérifiées restent visibles. Une série disponible dans les deux langues est toujours affichée.")
+                    Text("Catalogue : masque les séries qui n'existent que dans l'autre langue (« Tout afficher » ne masque rien). Épisodes : la langue choisie est prise en priorité, l'autre sert de secours (en « Tout afficher », le VF passe d'abord). La langue est lue sur la fiche de chaque série au fil du défilement ; celles pas encore vérifiées restent visibles.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("VLC et Outplayer reçoivent le lien direct de la vidéo. Le lecteur intégré envoie en plus le Referer du site et enchaîne les épisodes.")
                         .font(.footnote).foregroundStyle(.secondary)
