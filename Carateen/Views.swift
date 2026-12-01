@@ -1195,6 +1195,8 @@ struct SettingsView: View {
     @AppStorage("baseURL.arabictoons") private var baseURLArabic = "https://arabic-toons.com/"
     @AppStorage("baseURL.nakanime") private var baseURLNakanime = "https://nakanime.tv/"
     @AppStorage("baseURL.anisama") private var baseURLAnisama = "https://anisama.fr/catalogue/"
+    @AppStorage("baseURL.franime") private var baseURLFranime = "https://franime.fr/"
+    @AppStorage("franime.host") private var franimeHost = "auto"
     @AppStorage("theme") private var themeRaw = AppTheme.netflix.rawValue
     @AppStorage("autonext") private var autoNext = true
     @AppStorage("nextLead") private var nextLead = 20
@@ -1312,6 +1314,12 @@ struct SettingsView: View {
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Catalogue Anisama", text: $baseURLAnisama)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Catalogue Franime", text: $baseURLFranime)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Picker("Hébergeur Franime", selection: $franimeHost) {
+                        Text("Automatique").tag("auto")
+                        ForEach(Franime.hosts, id: \.self) { Text($0.capitalized).tag($0) }
+                    }
                 }
                 Section("Diagnostic") {
                     TextField("URL d'une page (série ou épisode)", text: $testURL)
@@ -1321,6 +1329,7 @@ struct SettingsView: View {
                     Button("Tester le catalogue Arabic Toons") { run { await testCatalog(.arabicToons) } }
                     Button("Tester le catalogue Nakanime") { run { await testCatalog(.nakanime) } }
                     Button("Tester le catalogue Anisama") { run { await testCatalog(.anisama) } }
+                    Button("Tester le catalogue Franime") { run { await testCatalog(.franime) } }
                     Button("Relever franime.fr (diagnostic)") { run { await FranimeProbe.run() } }
                     Button("Vérifier les sources (routage, motifs, scripts)") { run { SourceSelfTest.run() } }
                     Button("Vider le cache du catalogue") {
@@ -1392,6 +1401,7 @@ struct SettingsView: View {
         return "\(s.label) : \(c.count) programmes (\(c.count - films) séries, \(films) films)\n"
             + c.prefix(8).map { "• \($0.title) [\($0.isMovie ? "film" : "série")]\n  \($0.href)" }.joined(separator: "\n")
             + (s == .nakanime ? "\n\nJournal :\n" + Nakanime.lastLog.joined(separator: "\n") : "")
+            + (s == .franime ? "\n\nJournal :\n" + Franime.lastLog.joined(separator: "\n") : "")
     }
 
     private func run(_ work: @escaping () async -> String) {

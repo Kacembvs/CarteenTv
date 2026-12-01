@@ -405,6 +405,7 @@ enum Scraper {
     static func catalog(for s: Source) async -> [Card] {
         if s == .nakanime { return await Nakanime.fullCatalog(s.catalogURLs) }
         if s == .anisama, let u = s.catalogURLs.first { return await Anisama.cards(base: u) }
+        if s == .franime, let u = s.catalogURLs.first { return await Franime.cards(base: u) }
         var out: [Card] = []
         var seen = Set<String>()
         let urls = s.catalogURLs
@@ -510,9 +511,12 @@ enum Scraper {
         var checked = Set<String>()
         var shortClip: (url: URL, referer: String, cookies: String?)?
         var waited = 0.0
-        while waited < 30 {
+        let franime = Source.of(url.absoluteString) == .franime
+        let maxWait = franime ? 55.0 : 30.0
+        while waited < maxWait {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 0.5
+            if franime && b.sniffed.isEmpty { await Franime.drive(b, waited: waited) }
             lastCandidates = b.sniffed.map { $0.url }
             lastFrames = b.frames
             if !b.sniffed.isEmpty { b.web.pauseAllMediaPlayback { } }   // flux repéré : la page cachée n'a plus à lire quoi que ce soit

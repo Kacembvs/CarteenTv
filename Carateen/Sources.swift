@@ -3,7 +3,7 @@ import JavaScriptCore
 
 /// Sources de contenu. La source d'un programme ou d'un épisode se déduit du NOM D'HÔTE de son URL.
 enum Source: String, CaseIterable, Identifiable, Codable {
-    case carateen, cartoony, arabicToons, nakanime, anisama
+    case carateen, cartoony, arabicToons, nakanime, anisama, franime
 
     var id: String { rawValue }
     var label: String {
@@ -13,6 +13,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "Arabic Toons"
         case .nakanime: return "Nakanime"
         case .anisama: return "Anisama"
+        case .franime: return "Franime"
         }
     }
     var defaultURL: String {
@@ -22,6 +23,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "https://arabic-toons.com/"
         case .nakanime: return "https://nakanime.tv/"
         case .anisama: return "https://anisama.fr/catalogue/"
+        case .franime: return "https://franime.fr/"
         }
     }
     /// Clé de réglage de l'URL du catalogue (« baseURL » conservée pour Carateen : réglage existant)
@@ -32,6 +34,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "baseURL.arabictoons"
         case .nakanime: return "baseURL.nakanime"
         case .anisama: return "baseURL.anisama"
+        case .franime: return "baseURL.franime"
         }
     }
     var cacheKey: String {
@@ -41,6 +44,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .arabicToons: return "cards.cache.arabictoons"
         case .nakanime: return "cards.cache.nakanime"
         case .anisama: return "cards.cache.anisama"
+        case .franime: return "cards.cache.franime"
         }
     }
     var baseURL: String {
@@ -63,6 +67,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         if host.contains("arabic-toons") { return .arabicToons }
         if host.contains("nakanime") { return .nakanime }
         if host.contains("anisama") { return .anisama }
+        if host.contains("franime") { return .franime }
         if host.contains("cartoony") { return .cartoony }
         return .carateen
     }
@@ -73,7 +78,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
     /// Pas de téléchargement hors-ligne quand il n'y a pas de flux directement fourni
     var supportsDownload: Bool { !playsInBrowser }
     /// Le script d'extraction renvoie déjà les épisodes dans le bon ordre (saisons comprises) : pas de tri par numéro
-    var scriptOrdersEpisodes: Bool { self == .nakanime || self == .anisama }
+    var scriptOrdersEpisodes: Bool { self == .nakanime || self == .anisama || self == .franime }
 
     // Scripts d'extraction (navigateur caché). Arabic Toons lit le HTML directement (ArabicToons.swift) : ses scripts ne servent pas.
     var readyScript: String {
@@ -81,6 +86,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .carateen: return "!!document.getElementById('allShowsGrid')"
         case .nakanime: return "document.querySelectorAll('a[href*=\"/anime/\"]').length > 2"
         case .anisama: return "document.querySelectorAll('a[href*=\"/catalogue/\"]').length > 2"
+        case .franime: return "document.querySelectorAll('a[href*=\\"/anime/\\"]').length > 2"
         case .cartoony, .arabicToons: return "document.querySelectorAll('a img').length > 3"
         }
     }
@@ -90,6 +96,7 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .carateen: return Scripts.cards
         case .nakanime: return Scripts.nakanimeCards
         case .anisama: return Scripts.cartoonyCards
+        case .franime: return Scripts.cartoonyCards
         case .cartoony, .arabicToons: return Scripts.cartoonyCards
         }
     }
@@ -100,6 +107,9 @@ enum Source: String, CaseIterable, Identifiable, Codable {
         case .anisama:
             let l = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"
             return "window.__anisLang='\(l == "vostfr" ? "vostfr" : "vf")';" + Scripts.anisamaEpisodes
+        case .franime:
+            let l = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"
+            return "window.__frLang='\(l == "vostfr" ? "vostfr" : "vf")';" + Scripts.franimeEpisodes
         case .cartoony, .arabicToons: return Scripts.cartoonyEpisodes
         }
     }

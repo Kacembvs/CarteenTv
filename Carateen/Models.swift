@@ -52,6 +52,10 @@ struct Episode: Codable, Identifiable, Hashable {
 extension Episode {
     /// Saison déduite de l'adresse : Nakanime « /season/N/ », Anisama « /catalogue/<série>/<saison>/episode-N/ »
     var season: (key: String, label: String)? {
+        if href.contains("franime.fr"), let m = href.range(of: #"[?&]s=(\d+)"#, options: .regularExpression) {
+            let n = href[m].filter(\.isNumber)
+            return ("s\(n)", "Saison \(n)")
+        }
         if let m = href.range(of: #"/season/(\d+)/"#, options: .regularExpression) {
             let n = href[m].filter(\.isNumber)
             return ("s\(n)", "Saison \(n)")

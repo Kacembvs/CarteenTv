@@ -61,3 +61,154 @@ enum FranimeProbe {
         return report
     }
 }
+
+/// Franime (franime.fr) : catalogue lu dans le sitemap (/anime/<série>), épisodes lus dans le sélecteur de la fiche,
+/// lecture en cliquant « Regarder l'épisode » puis en essayant les hébergeurs. Écrit sans accès au site : à vérifier avec le diagnostic.
+enum Franime {
+    static var lastLog: [String] = []
+    static let hosts = ["sibnet", "vidmoly", "filemoon", "uqload"]
+
+    static func slug(of href: String) -> String? {
+        guard let u = URL(string: href) else { return nil }
+        let parts = u.path.split(separator: "/").map(String.init)
+        guard parts.count == 2, parts[0] == "anime" else { return nil }
+        return parts[1]
+    }
+
+    static func parseSitemap(_ xml: String) -> (cards: [Card], maps: [String]) {
+        var cards: [Card] = [], maps: [String] = []
+        let rx = try? NSRegularExpression(pattern: "<loc>\\s*([^<\\s]+)\\s*</loc>")
+        let ns = xml as NSString
+        for m in rx?.matches(in: xml, range: NSRange(location: 0, length: ns.length)) ?? [] {
+            let loc = ns.substring(with: m.range(at: 1))
+            if loc.lowercased().hasSuffix(".xml") { maps.append(loc); continue }
+            if let s = slug(of: loc) { cards.append(Card(title: Nakanime.titleFromSlug(s), href: loc, poster: nil)) }
+        }
+        return (cards, maps)
+    }
+
+    @MainActor
+    static func cards(base: URL) async -> [Card] {
+        lastLog = []
+        guard let root = URL(string: "/", relativeTo: base)?.absoluteURL else { return [] }
+        let b = HiddenBrowser()
+        defer { b.close() }
+        var queue: [URL] = [URL(string: "/sitemap.xml", relativeTo: root)!.absoluteURL]
+        var visited = Set<String>(), seen = Set<String>()
+        var out: [Card] = []
+        var files = 0
+        let xmlScript = "(function(){try{var s=new XMLSerializer().serializeToString(document);if(s.indexOf('<loc')>=0)return s;}catch(e){}return document.body?document.body.innerText:'';})()"
+        while !queue.isEmpty, files < 20 {
+            let u = queue.removeFirst()
+            guard visited.insert(u.absoluteString).inserted else { continue }
+            await b.load(u, timeout: 25)
+            files += 1
+            let xml = (try? await b.web.evaluateJavaScript(xmlScript)) as? String ?? ""
+            let p = parseSitemap(xml)
+            for c in p.cards where seen.insert(c.href).inserted { out.append(c) }
+            for m in p.maps { if let mu = URL(string: m), !visited.contains(mu.absoluteString) { queue.append(mu) } }
+        }
+        lastLog.append("Sitemap : \(files) fichier(s), \(out.count) séries")
+        if out.isEmpty {
+            // Repli : la page d'accueil (liens /anime/<série> avec affiche)
+            for c in await Scraper.cards(from: root) where slug(of: c.href) != nil && seen.insert(c.href).inserted { out.append(c) }
+            lastLog.append("Repli page d'accueil : \(out.count) séries")
+        }
+        return out
+    }
+
+    /// Ordre d'essai des hébergeurs : celui choisi dans les réglages d'abord, puis les autres
+    static func hostOrder() -> [String] {
+        let pref = UserDefaults.standard.string(forKey: "franime.host") ?? "auto"
+        return pref == "auto" ? hosts : [pref] + hosts.filter { $0 != pref }
+    }
+
+    /// Pilote la page cachée : clic sur « Regarder l'épisode », puis changement d'hébergeur toutes les ~12 s tant qu'aucun flux n'est repéré.
+    @MainActor
+    static func drive(_ b: HiddenBrowser, waited: Double) async {
+        let step = Int(waited * 2)
+        if step % 4 == 0 {   // toutes les 2 s : (re)cliquer sur le bouton de lecture
+            _ = try? await b.web.evaluateJavaScript(clickPlay)
+        }
+        let n = Int(waited / 12)
+        if waited.truncatingRemainder(dividingBy: 12) == 0, n >= 1 {
+            let order = hostOrder()
+            let h = order[(n - 1) % order.count]
+            let pref = UserDefaults.standard.string(forKey: "franime.host") ?? "auto"
+            // En mode automatique, le premier essai laisse l'hébergeur par défaut du site
+            _ = try? await b.web.evaluateJavaScript("(\(pickHost))('\(h)')")
+            lastLog.append("Hébergeur essayé : \(h) (réglage : \(pref))")
+        } else if waited == 0.5, let first = UserDefaults.standard.string(forKey: "franime.host"), first != "auto" {
+            _ = try? await b.web.evaluateJavaScript("(\(pickHost))('\(first)')")
+        }
+    }
+
+    static let clickPlay = #"""
+    (function () {
+      var els = [].slice.call(document.querySelectorAll('button,a,[role=button]'));
+      for (var i = 0; i < els.length; i++) {
+        var t = (els[i].innerText || '').trim();
+        if (/regarder/i.test(t) && t.length < 40 && els[i].getClientRects().length) { els[i].click(); return 'clic'; }
+      }
+      return 'rien';
+    })()
+    """#
+
+    static let pickHost = #"""
+    function (host) {
+      var rx = new RegExp('^\\s*' + host + '\\s*$', 'i');
+      var sels = [].slice.call(document.querySelectorAll('select'));
+      for (var i = 0; i < sels.length; i++) {
+        for (var j = 0; j < sels[i].options.length; j++) {
+          if (rx.test(sels[i].options[j].text) || rx.test(sels[i].options[j].value)) {
+            sels[i].selectedIndex = j;
+            sels[i].dispatchEvent(new Event('input', { bubbles: true }));
+            sels[i].dispatchEvent(new Event('change', { bubbles: true }));
+            return 'select';
+          }
+        }
+      }
+      var els = [].slice.call(document.querySelectorAll('button,a,li,[role=option],[role=menuitem],div,span'));
+      var best = null;
+      els.forEach(function (e) {
+        if (!rx.test((e.innerText || '').trim()) || !e.getClientRects().length) return;
+        if (!best || e.innerText.length <= best.innerText.length) best = e;
+      });
+      if (best) { best.click(); return 'clic'; }
+      return 'introuvable';
+    }
+    """#
+}
+
+extension Scripts {
+    /// Épisodes d'une fiche Franime : options du sélecteur d'épisodes. Adresse : /anime/<série>?s=<saison>&ep=<n>&lang=<vf|vostfr>&anime_id=<id>.
+    /// Renvoie « [] » tant que la liste n'est pas affichée.
+    static let franimeEpisodes = #"""
+    (function () {
+      var u = new URL(location.href);
+      var s = u.searchParams.get('s') || '1';
+      var id = u.searchParams.get('anime_id') || '';
+      if (!id) {
+        var a = document.querySelector('a[href*="anime_id="]');
+        if (a) { try { id = new URL(a.href, location.href).searchParams.get('anime_id') || ''; } catch (e) {} }
+      }
+      var lang = window.__frLang === 'vostfr' ? 'vostfr' : 'vf';
+      var best = null, bestScore = 0;
+      [].slice.call(document.querySelectorAll('select')).forEach(function (el) {
+        var score = [].slice.call(el.options).filter(function (o) { return /pisode|^\s*(ep\.?\s*)?\d+\s*$/i.test(o.text); }).length;
+        if (score > bestScore) { best = el; bestScore = score; }
+      });
+      if (!best) return '[]';
+      var out = [], seen = {};
+      [].slice.call(best.options).forEach(function (o, i) {
+        var m = (o.text || '').match(/\d+/);
+        var n = m ? parseInt(m[0], 10) : (i + 1);
+        if (seen[n]) return;
+        seen[n] = 1;
+        var href = u.origin + u.pathname + '?s=' + s + '&ep=' + n + '&lang=' + lang + (id ? '&anime_id=' + id : '');
+        out.push({ title: 'Épisode ' + n, href: href });
+      });
+      return JSON.stringify(out);
+    })()
+    """#
+}
