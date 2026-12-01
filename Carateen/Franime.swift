@@ -93,6 +93,18 @@ enum Franime {
     static func cards(base: URL) async -> [Card] {
         lastLog = []
         guard let root = URL(string: "/", relativeTo: base)?.absoluteURL else { return [] }
+        // Voie rapide : la liste complète de l'API (quelques secondes), sans parcourir de pages
+        themes = [:]
+        let api = harvest(await loadAPI(force: true), root: root)
+        if api.count > 500 {
+            var seenHref = Set<String>()
+            let list = api.filter { seenHref.insert($0.href).inserted }
+                .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            GenreStore.shared.merge(themes)
+            lastLog.append("API : \(list.count) séries, genres du site : \(themes.count)")
+            return list
+        }
+        lastLog.append("API indisponible : repli sur les pages du site")
         let b = HiddenBrowser()
         defer { b.close() }
         var queue: [URL] = [URL(string: "/sitemap.xml", relativeTo: root)!.absoluteURL]
@@ -179,10 +191,10 @@ enum Franime {
     }
 
     /// Liste complète de l'API (disque, rafraîchie après 12 h)
-    static func loadAPI() async -> [[String: Any]] {
+    static func loadAPI(force: Bool = false) async -> [[String: Any]] {
         let fm = FileManager.default
         let age = (try? fm.attributesOfItem(atPath: apiFile.path))?[.modificationDate] as? Date
-        var data = (age.map { Date().timeIntervalSince($0) < 12 * 3600 } ?? false) ? try? Data(contentsOf: apiFile) : nil
+        var data = (!force && (age.map { Date().timeIntervalSince($0) < 12 * 3600 } ?? false)) ? try? Data(contentsOf: apiFile) : nil
         if data == nil, let url = URL(string: "https://api.franime.fr/api/animes") {
             var req = URLRequest(url: url, timeoutInterval: 60)
             req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
