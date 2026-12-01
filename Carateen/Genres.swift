@@ -111,9 +111,10 @@ final class GenreStore: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
         for attempt in 0..<3 {
-            let d: Data, resp: URLResponse
-            do { (d, resp) = try await URLSession.shared.data(for: req) }
+            let pair: (Data, URLResponse)
+            do { pair = try await URLSession.shared.data(for: req) }
             catch { throw GenreError(message: "AniList injoignable (\(error.localizedDescription))") }
+            let d = pair.0, resp = pair.1
             if let h = resp as? HTTPURLResponse, h.statusCode == 429 {
                 let wait = Double(h.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60
                 if attempt == 2 { throw GenreError(message: "AniList limite le débit, réessaie plus tard") }
