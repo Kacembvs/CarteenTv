@@ -24,17 +24,18 @@ extension Array where Element == Card {
     /// (deux cartes de même id dans un ForEach faisaient ouvrir la voisine).
     func uniqued() -> [Card] {
         var seen = Set<String>()
-        return filter { c in
+        return PartGroups.group(filter { c in
             let key: String
             if c.source == .nakanime, let i = Nakanime.seriesInfo(c.href)?.id { key = "naka:\(i)" } else { key = c.href }
             return seen.insert(key).inserted
-        }
+        })
     }
 }
 
 struct Episode: Codable, Identifiable, Hashable {
     var title: String
     var href: String
+    var part: String? = nil   // série regroupée (sources arabes) : « Saison 2 »
     var id: String { href }
 
     /// Premier nombre du titre (« الحلقة 12: … » → 12), chiffres arabes inclus
@@ -52,6 +53,7 @@ struct Episode: Codable, Identifiable, Hashable {
 extension Episode {
     /// Saison déduite de l'adresse : Nakanime « /season/N/ », Anisama « /catalogue/<série>/<saison>/episode-N/ »
     var season: (key: String, label: String)? {
+        if let p = part { return ("part:" + p, p) }
         if href.contains("franime.fr"), let m = href.range(of: #"[?&]s=(\d+)"#, options: .regularExpression) {
             let n = href[m].filter(\.isNumber)
             return ("s\(n)", "Saison \(n)")

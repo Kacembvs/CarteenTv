@@ -416,6 +416,22 @@ enum Scraper {
         return out
     }
 
+    /// Épisodes d'une fiche ; pour une série regroupée (parties arabes), ceux de toutes les parties, marqués « Saison N »
+    static func episodes(for card: Card) async -> [Episode] {
+        guard let parts = PartGroups.parts[card.href] else {
+            guard let u = URL(string: card.href) else { return [] }
+            return await episodes(from: u)
+        }
+        var out: [Episode] = []
+        for p in parts {
+            guard let u = URL(string: p.href) else { continue }
+            var es = await episodes(from: u)
+            for i in es.indices { es[i].part = p.label }
+            out += es
+        }
+        return out
+    }
+
     static func episodes(from url: URL) async -> [Episode] {
         let source = Source.of(url.absoluteString)
         if source == .arabicToons { return await ArabicToons.episodes(from: url) }
