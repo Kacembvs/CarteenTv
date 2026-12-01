@@ -160,9 +160,36 @@ enum Franime {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let found = (try? JSONSerialization.jsonObject(with: data)).map { harvest($0, root: root) } ?? []
             lastLog.append("  \(code) \(data.count) o, \(found.count) séries  \(u)")
+            if data.count > 1_000_000, let j = try? JSONSerialization.jsonObject(with: data) { lastLog.append("Forme :\n" + describe(j)) }
             cards += found
         }
         return cards
+    }
+
+    /// « As a Reincarnated Aristocrat, I’ll Use… » → « as-a-reincarnated-aristocrat-ill-use… » (schéma des adresses du site)
+    static func slugify(_ t: String) -> String {
+        let noApos = t.lowercased().replacingOccurrences(of: "[’'`]", with: "", options: .regularExpression)
+        let folded = noApos.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en"))
+        return folded.replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    /// Titre d'un objet : clé « title/titre/name… » (texte, ou dictionnaire de langues)
+    static func titleOf(_ d: [String: Any]) -> String? {
+        let keys = d.keys.sorted { a, b in
+            func rank(_ k: String) -> Int { let l = k.lowercased(); return l == "title" ? 0 : l.contains("title") ? 1 : (l == "titre" || l == "name" || l == "nom") ? 2 : 9 }
+            return rank(a) < rank(b)
+        }
+        for k in keys {
+            let l = k.lowercased()
+            guard l.contains("title") || l.contains("titre") || l == "name" || l == "nom" else { continue }
+            if let t = d[k] as? String, !t.isEmpty { return t }
+            if let m = d[k] as? [String: Any] {
+                for kk in ["en", "english", "romaji", "fr", "jp"] { if let t = m[kk] as? String, !t.isEmpty { return t } }
+                if let t = m.values.compactMap({ $0 as? String }).first(where: { !$0.isEmpty }) { return t }
+            }
+        }
+        return nil
     }
 
     static func harvest(_ any: Any, root: URL) -> [Card] {
@@ -171,15 +198,39 @@ enum Franime {
             if let a = v as? [Any] { a.forEach(walk) }
             else if let d = v as? [String: Any] {
                 let sl = (d["slug"] ?? d["uid"] ?? d["url"]) as? String
-                let t = (d["title"] ?? d["titre"] ?? d["name"] ?? d["nom"]) as? String
-                if let sl, let t, !sl.contains(" "), !sl.isEmpty {
-                    let path = sl.hasPrefix("/") ? sl : "/anime/\(sl)"
-                    if let u = URL(string: path, relativeTo: root)?.absoluteURL { out.append(Card(title: t, href: u.absoluteString, poster: nil)) }
+                let t = titleOf(d)
+                if let t {
+                    let slug = (sl?.isEmpty == false && !sl!.contains(" ")) ? (sl!.hasPrefix("/") ? String(sl!.dropFirst()) : sl!) : slugify(t)
+                    let id = (d["id"] as? Int).map(String.init) ?? (d["anime_id"] as? Int).map(String.init) ?? (d["id"] as? String)
+                    let path = slug.hasPrefix("anime/") ? "/" + slug : "/anime/\(slug)"
+                    if var comp = URLComponents(url: URL(string: path, relativeTo: root)!.absoluteURL, resolvingAgainstBaseURL: false) {
+                        if let id { comp.queryItems = [URLQueryItem(name: "anime_id", value: id)] }
+                        if let u = comp.url { out.append(Card(title: t, href: u.absoluteString, poster: posterOf(d))) }
+                    }
                 } else { d.values.forEach(walk) }
             }
         }
         walk(any)
         return out
+    }
+
+    static func posterOf(_ d: [String: Any]) -> String? {
+        for (k, v) in d where ["poster", "image", "cover", "affiche", "img", "thumbnail"].contains(where: { k.lowercased().contains($0) }) {
+            if let s = v as? String, s.hasPrefix("http") { return s }
+            if let m = v as? [String: Any], let s = m.values.compactMap({ $0 as? String }).first(where: { $0.hasPrefix("http") }) { return s }
+        }
+        return nil
+    }
+
+    /// Résumé de la forme d'un JSON (clés et échantillons) pour le journal du diagnostic
+    static func describe(_ v: Any, depth: Int = 0) -> String {
+        let pad = String(repeating: "  ", count: depth + 2)
+        if let a = v as? [Any] { return "[\(a.count)]" + (a.first.map { " " + describe($0, depth: depth) } ?? "") }
+        if let d = v as? [String: Any] {
+            guard depth < 3 else { return "{…\(d.count) clés}" }
+            return "{\n" + d.keys.sorted().prefix(25).map { k in "\(pad)\(k): \(describe(d[k]!, depth: depth + 1))" }.joined(separator: "\n") + "\n}"
+        }
+        return String("\(v)".prefix(60))
     }
 
     /// Ordre d'essai des hébergeurs : celui choisi dans les réglages d'abord, puis les autres
