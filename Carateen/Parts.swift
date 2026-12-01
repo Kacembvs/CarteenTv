@@ -50,28 +50,34 @@ enum PartGroups {
         var members: [String: [(card: Card, number: Int, marked: Bool)]] = [:]
         var order: [String] = []      // ordre d'apparition des groupes (clé = source + titre de base normalisé)
         var slot: [String: Int] = [:] // position de la première fiche de chaque groupe
-        var out: [Card?] = []
+        var out: [[Card]] = []
         for c in cards {
-            guard isArabicSource(c.source) else { out.append(c); continue }
+            guard isArabicSource(c.source) else { out.append([c]); continue }
             let sp = split(c.title)
             let base = sp?.base ?? c.title
             let k = c.source.rawValue + "|" + normalize(base).lowercased()
-            if members[k] == nil { order.append(k); slot[k] = out.count; out.append(nil) }
+            if members[k] == nil { order.append(k); slot[k] = out.count; out.append([]) }
             members[k, default: []].append((c, sp?.number ?? 1, sp != nil))
         }
         var newParts: [String: [(label: String, href: String)]] = [:]
         for k in order {
             guard var list = members[k], let pos = slot[k] else { continue }
             list.sort { $0.number < $1.number }
-            if list.count == 1 { out[pos] = list[0].card; continue }
+            // Regroupement seulement si une fiche porte une mention de partie et que les numéros sont tous différents :
+            // deux fiches de même titre sans mention (doublon du catalogue) restent séparées
+            let numbers = Set(list.map { $0.number })
+            guard list.count > 1, list.contains(where: { $0.marked }), numbers.count == list.count else {
+                out[pos] = list.map { $0.card }
+                continue
+            }
             var head = list[0].card
             head.title = split(head.title)?.base ?? head.title
-            out[pos] = head
+            out[pos] = [head]
             newParts[head.href] = list.map { (label: "Saison \($0.number)", href: $0.card.href) }
         }
         parts = newParts
         memoKey = key
-        memo = out.compactMap { $0 }
+        memo = out.flatMap { $0 }
         return memo
     }
 }
