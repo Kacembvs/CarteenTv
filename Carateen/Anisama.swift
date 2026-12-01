@@ -175,7 +175,7 @@ final class AnisamaPosters: ObservableObject {
 
     /// « VF d'abord » : masque les séries dont on sait qu'elles n'existent qu'en VOSTFR (les inconnues restent visibles)
     func visible(_ cards: [Card]) -> [Card] {
-        let mode = UserDefaults.standard.string(forKey: "anisama.catalog") ?? "vf"   // all | vf | vostfr
+        let mode = UserDefaults.standard.string(forKey: "anisama.lang") ?? "vf"   // all | vf | vostfr
         guard mode != "all" else { return cards }
         let hidden = mode == "vf" ? "vostfr" : "vf"   // série connue uniquement dans l'autre langue
         return cards.filter { !($0.source == .anisama && langs[$0.href] == hidden) }

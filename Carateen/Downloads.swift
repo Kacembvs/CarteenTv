@@ -67,7 +67,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         let dir = Paths.downloads
         let note = dir.appendingPathComponent("Lisez-moi.txt")
         if !FileManager.default.fileExists(atPath: note.path) {
-            let text = "Les épisodes téléchargés en fichier (.mp4 ou .ts) sont enregistrés ici : tu peux les copier sur une clé USB, un PC ou une TV.\nLes épisodes téléchargés en mode « dans l'app » (HLS) ne sont pas visibles dans Fichiers.\n"
+            let text = "Les épisodes téléchargés en fichier (.mp4 ou .ts) sont enregistrés ici, rangés par série puis par saison : tu peux les copier sur une clé USB, un PC ou une TV.\nLes épisodes téléchargés en mode « dans l'app » (HLS) ne sont pas visibles dans Fichiers.\n"
             try? text.write(to: note, atomically: true, encoding: .utf8)
         }
     }
@@ -139,13 +139,22 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
 
     /// Renomme le fichier temporaire en « Série - Épisode.<ext> » puis marque le téléchargement terminé.
     private func finishFile(_ id: String, tmpName: String, ext: String = "mp4") {
-        let dir = Paths.downloads
-        let src = dir.appendingPathComponent(tmpName)
-        var finalName = tmpName
+        let root = Paths.downloads
+        let src = root.appendingPathComponent(tmpName)
+        var dir = root                       // Downloads / <Série> / [<Saison N>] /
+        var sub = ""                         // chemin relatif du dossier, ex. « Overlord/Saison 1/ »
         var base = UUID().uuidString
         if let r = record(id) {
-            let b = Self.safeName("\(r.show) - \(r.title)")
-            if !b.isEmpty { base = b }
+            let ep = Episode(title: r.title, href: r.id)
+            let show = Self.safeName(r.show)
+            let season = ep.season.map { Self.safeName($0.label) }
+            let name = Self.safeName("\(r.show) - \(season == nil ? r.title : ep.plainTitle)")
+            if !name.isEmpty { base = name }
+            if !show.isEmpty {
+                sub = show + "/" + (season.map { $0.isEmpty ? "" : $0 + "/" } ?? "")
+                dir = root.appendingPathComponent(sub, isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
         }
         var candidate = base + "." + ext
         var n = 2
@@ -153,9 +162,10 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             candidate = "\(base) (\(n)).\(ext)"
             n += 1
         }
+        var finalName = tmpName
         do {
             try FileManager.default.moveItem(at: src, to: dir.appendingPathComponent(candidate))
-            finalName = candidate
+            finalName = sub + candidate
         } catch {
             finalName = tmpName
         }
@@ -195,6 +205,15 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         }
     }
 
+    /// Mode « dans l'app » : demande à iOS la variante la plus proche du débit voulu (nil = la meilleure)
+    private static func hlsOptions() -> [String: Any]? {
+        switch UserDefaults.standard.string(forKey: "dlquality") ?? "medium" {
+        case "low": return [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: NSNumber(value: 800_000)]
+        case "medium": return [AVAssetDownloadTaskMinimumRequiredMediaBitrateKey: NSNumber(value: 1_800_000)]
+        default: return nil
+        }
+    }
+
     // MARK: actions
 
     /// `asFile` : nil = suivre le réglage « Fichiers pour USB / PC / TV » ; true/false = forcer.
@@ -221,7 +240,7 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
             let asset = AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers,
                                                          AVURLAssetHTTPUserAgentKey: userAgent])
             guard let task = hlsSession.makeAssetDownloadTask(asset: asset, assetTitle: ep.title,
-                                                              assetArtworkData: nil, options: nil) else {
+                                                              assetArtworkData: nil, options: Self.hlsOptions()) else {
                 fail(ep.id, "Téléchargement HLS impossible"); return
             }
             task.taskDescription = ep.id
@@ -242,15 +261,32 @@ final class DownloadManager: NSObject, ObservableObject, URLSessionDownloadDeleg
         exportTasks[id]?.cancel()
         exportTasks[id] = nil
         if let p = exportPartial[id] { try? FileManager.default.removeItem(at: p); exportPartial[id] = nil }
-        if let rel = record(id)?.relPath { try? FileManager.default.removeItem(at: Paths.absolute(rel)) }
+        if let rel = record(id)?.relPath {
+            let file = Paths.absolute(rel)
+            try? FileManager.default.removeItem(at: file)
+            pruneEmptyFolders(from: file.deletingLastPathComponent())
+        }
         records.removeAll { $0.id == id }
         save()
+    }
+
+    /// Supprime les dossiers de série / saison devenus vides (jamais Downloads lui-même)
+    private func pruneEmptyFolders(from folder: URL) {
+        let fm = FileManager.default
+        var f = folder
+        let root = Paths.downloads.standardizedFileURL.path
+        while f.standardizedFileURL.path.hasPrefix(root + "/") {
+            let items = (try? fm.contentsOfDirectory(atPath: f.path)) ?? ["?"]
+            guard items.isEmpty else { break }
+            try? fm.removeItem(at: f)
+            f = f.deletingLastPathComponent()
+        }
     }
 
     // MARK: export HLS → fichier unique
 
     private func exportHLS(_ id: String, url: URL, headers: [String: String]) {
-        let exporter = HLSExporter(headers: headers)
+        let exporter = HLSExporter(headers: headers, quality: UserDefaults.standard.string(forKey: "dlquality") ?? "medium")
         let tmpName = UUID().uuidString + ".part"
         let tmp = Paths.downloads.appendingPathComponent(tmpName)
         exportPartial[id] = tmp

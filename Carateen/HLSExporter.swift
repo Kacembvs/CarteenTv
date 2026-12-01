@@ -15,6 +15,20 @@ enum HLSExportError: LocalizedError {
 /// Non géré (message d'erreur clair) : flux chiffrés (AES) et pistes audio séparées.
 struct HLSExporter: Sendable {
     let headers: [String: String]
+    /// "high" = meilleure qualité, "medium" = jusqu'à 720p, "low" = jusqu'à 480p
+    var quality: String = "high"
+
+    /// Choisit une variante dans la playlist maître selon la qualité demandée (hauteur d'image, sinon débit)
+    static func pick(_ v: [(bw: Int, h: Int, url: URL)], quality: String) -> (bw: Int, h: Int, url: URL)? {
+        guard !v.isEmpty else { return nil }
+        let byBW = v.sorted { $0.bw < $1.bw }
+        let limit = quality == "low" ? 480 : (quality == "medium" ? 720 : Int.max)
+        if limit == Int.max { return byBW.last }
+        let fitting = byBW.filter { $0.h > 0 && $0.h <= limit }
+        if let best = fitting.last { return best }
+        // pas de hauteur connue ou tout est plus grand : on se rabat sur le débit (milieu pour « moyenne », plus bas pour « économique »)
+        return quality == "low" ? byBW.first : byBW[(byBW.count - 1) / 2]
+    }
 
     // MARK: réseau
 
@@ -76,22 +90,23 @@ struct HLSExporter: Sendable {
                 if lines.contains(where: { $0.hasPrefix("#EXT-X-MEDIA") && $0.contains("TYPE=AUDIO") && $0.contains("URI=") }) {
                     throw HLSExportError.message("Audio séparé de la vidéo : export en fichier non géré")
                 }
-                var best: (bw: Int, url: URL)?
+                var variants: [(bw: Int, h: Int, url: URL)] = []
                 var i = 0
                 while i < lines.count {
                     let l = lines[i]
                     if l.hasPrefix("#EXT-X-STREAM-INF") {
                         let bw = Int(attribute("BANDWIDTH", in: l) ?? "") ?? 0
+                        let h = Int((attribute("RESOLUTION", in: l) ?? "").split(separator: "x").last ?? "") ?? 0
                         var j = i + 1
                         while j < lines.count && (lines[j].isEmpty || lines[j].hasPrefix("#")) { j += 1 }
                         if j < lines.count, let u = absolute(lines[j], base: current) {
-                            if best == nil || bw > best!.bw { best = (bw, u) }
+                            variants.append((bw, h, u))
                         }
                         i = j
                     }
                     i += 1
                 }
-                guard let b = best else { throw HLSExportError.message("Aucune qualité trouvée dans la playlist") }
+                guard let b = Self.pick(variants, quality: quality) else { throw HLSExportError.message("Aucune qualité trouvée dans la playlist") }
                 current = b.url
                 continue
             }
