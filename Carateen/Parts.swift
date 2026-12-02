@@ -69,18 +69,23 @@ enum PartGroups {
         var newParts: [String: [(label: String, href: String)]] = [:]
         for k in order {
             guard var list = members[k], let pos = slot[k] else { continue }
-            list.sort { $0.number < $1.number }
-            // Regroupement seulement si une fiche porte une mention de partie et que les numéros sont tous différents :
-            // deux fiches de même titre sans mention (doublon du catalogue) restent séparées
-            let numbers = Set(list.map { $0.number })
-            guard list.count > 1, list.contains(where: { $0.marked }), numbers.count == list.count else {
+            list.sort { ($0.number, $0.marked ? 1 : 0) < ($1.number, $1.marked ? 1 : 0) }
+            // Pas de regroupement sans mention de saison/partie, ni quand plusieurs fiches SANS mention portent le même titre
+            // (doublon du catalogue). Des numéros en double (« الموسم 1 » + fiche sans mention…) ne bloquent plus le regroupement.
+            guard list.count > 1, list.contains(where: { $0.marked }), list.filter({ !$0.marked }).count <= 1 else {
                 out[pos] = list.map { $0.card }
                 continue
             }
             var head = list[0].card
             head.title = split(head.title)?.base ?? head.title
             out[pos] = [head]
-            newParts[head.href] = list.map { (label: "Saison \($0.number)", href: $0.card.href) }
+            var used: [String: Int] = [:]
+            newParts[head.href] = list.map { m -> (label: String, href: String) in
+                let base = "Saison \(m.number)"
+                let n = (used[base] ?? 0) + 1
+                used[base] = n
+                return (label: n == 1 ? base : "\(base) (\(n))", href: m.card.href)
+            }
         }
         parts = newParts
         memoKey = key
