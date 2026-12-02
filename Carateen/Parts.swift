@@ -26,6 +26,12 @@ enum PartGroups {
         })
     }
 
+    /// Film d'après le titre seul (la catégorie, trop large, rangeait aussi des séries dans les films)
+    private static func isFilmTitle(_ t: String) -> Bool {
+        let l = t.lowercased()
+        return l.contains("فيلم") || l.contains("movie")
+    }
+
     private static func isArabicSource(_ s: Source) -> Bool { s == .carateen || s == .cartoony || s == .arabicToons }
 
     /// (titre sans la mention de partie, numéro de partie) ; nil si le titre n'en contient pas
@@ -53,7 +59,7 @@ enum PartGroups {
         var out: [[Card]] = []
         for c in cards {
             // Les films ne sont jamais regroupés : une fiche par version (arabe, japonais…)
-            guard isArabicSource(c.source), !c.isMovie else { out.append([c]); continue }
+            guard isArabicSource(c.source), !isFilmTitle(c.title) else { out.append([c]); continue }
             let sp = split(c.title)
             let base = sp?.base ?? c.title
             let k = c.source.rawValue + "|" + normalize(base).lowercased()
