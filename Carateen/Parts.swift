@@ -49,6 +49,26 @@ enum PartGroups {
         return base.isEmpty ? nil : (base, num)
     }
 
+    /// Noms des saisons ; deux fiches avec le même numéro sont distinguées par le reste de leur titre (ex. « مدبلج »), sinon par une lettre.
+    static func labels(_ list: [(card: Card, number: Int)], base: String) -> [(label: String, href: String)] {
+        let counts = Dictionary(grouping: list, by: { $0.number }).mapValues { $0.count }
+        var seen: [Int: Int] = [:]
+        var used = Set<String>()
+        return list.map { m -> (label: String, href: String) in
+            let label = "Saison \(m.number)"
+            guard (counts[m.number] ?? 0) > 1 else { used.insert(label); return (label: label, href: m.card.href) }
+            seen[m.number, default: 0] += 1
+            var rest = m.card.title.replacingOccurrences(of: base, with: "")
+            if let r = rx { rest = r.stringByReplacingMatches(in: normalize(rest), range: NSRange(location: 0, length: (normalize(rest) as NSString).length), withTemplate: "") }
+            rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " -–—:|•()"))
+            let letter = String(Character(UnicodeScalar(UInt8(64 + min(seen[m.number] ?? 1, 26)))))
+            var l = rest.isEmpty ? "\(label) \(letter)" : "\(label) · \(rest)"
+            if used.contains(l) { l += " \(letter)" }
+            used.insert(l)
+            return (label: l, href: m.card.href)
+        }
+    }
+
     /// Une fiche par série ; les autres parties sont retrouvées par `parts`.
     static func group(_ cards: [Card]) -> [Card] {
         let key = "\(cards.count)|\(cards.first?.href ?? "")|\(cards.last?.href ?? "")"
@@ -79,15 +99,10 @@ enum PartGroups {
             var head = list[0].card
             head.title = split(head.title)?.base ?? head.title
             out[pos] = [head]
-            var used: [String: Int] = [:]
-            newParts[head.href] = list.map { m -> (label: String, href: String) in
-                let base = "Saison \(m.number)"
-                let n = (used[base] ?? 0) + 1
-                used[base] = n
-                return (label: n == 1 ? base : "\(base) (\(n))", href: m.card.href)
-            }
+            newParts[head.href] = labels(list.map { (card: $0.card, number: $0.number) }, base: head.title)
         }
-        parts = newParts
+        // Fusion : un appel sur une partie du catalogue (une rangée de l'accueil) ne doit pas effacer les autres séries
+        parts.merge(newParts) { _, new in new }
         memoKey = key
         memo = out.flatMap { $0 }
         return memo
