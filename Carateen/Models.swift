@@ -129,9 +129,17 @@ enum Paths {
 
 enum Cache {
     // MARK: Épisodes par série (fichiers JSON, conservés entre deux lancements)
+    /// Les listes d'épisodes enregistrées avant la correction des « séries similaires » (Cartoony) contenaient des intrus :
+    /// un nouveau dossier les ignore, l'ancien est supprimé une fois.
+    private static let purgeOldEpisodes: Void = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.removeItem(at: base.appendingPathComponent("Episodes", isDirectory: true))
+    }()
+
     private static func episodesFile(_ href: String) -> URL {
+        _ = purgeOldEpisodes
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Episodes", isDirectory: true)
+            .appendingPathComponent("Episodes2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let name = Data(href.utf8).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")

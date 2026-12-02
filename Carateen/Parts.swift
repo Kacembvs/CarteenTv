@@ -26,6 +26,12 @@ enum PartGroups {
         })
     }
 
+    /// Film d'après le titre seul (la catégorie, trop large, rangeait aussi des séries dans les films)
+    private static func isFilmTitle(_ t: String) -> Bool {
+        let l = t.lowercased()
+        return l.contains("فيلم") || l.contains("movie")
+    }
+
     private static func isArabicSource(_ s: Source) -> Bool { s == .carateen || s == .cartoony || s == .arabicToons }
 
     /// (titre sans la mention de partie, numéro de partie) ; nil si le titre n'en contient pas
@@ -43,6 +49,26 @@ enum PartGroups {
         return base.isEmpty ? nil : (base, num)
     }
 
+    /// Noms des saisons ; deux fiches avec le même numéro sont distinguées par le reste de leur titre (ex. « مدبلج »), sinon par une lettre.
+    static func labels(_ list: [(card: Card, number: Int)], base: String) -> [(label: String, href: String)] {
+        let counts = Dictionary(grouping: list, by: { $0.number }).mapValues { $0.count }
+        var seen: [Int: Int] = [:]
+        var used = Set<String>()
+        return list.map { m -> (label: String, href: String) in
+            let label = "Saison \(m.number)"
+            guard (counts[m.number] ?? 0) > 1 else { used.insert(label); return (label: label, href: m.card.href) }
+            seen[m.number, default: 0] += 1
+            var rest = m.card.title.replacingOccurrences(of: base, with: "")
+            if let r = rx { rest = r.stringByReplacingMatches(in: normalize(rest), range: NSRange(location: 0, length: (normalize(rest) as NSString).length), withTemplate: "") }
+            rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " -–—:|•()"))
+            let letter = String(Character(UnicodeScalar(UInt8(64 + min(seen[m.number] ?? 1, 26)))))
+            var l = rest.isEmpty ? "\(label) \(letter)" : "\(label) · \(rest)"
+            if used.contains(l) { l += " \(letter)" }
+            used.insert(l)
+            return (label: l, href: m.card.href)
+        }
+    }
+
     /// Une fiche par série ; les autres parties sont retrouvées par `parts`.
     static func group(_ cards: [Card]) -> [Card] {
         let key = "\(cards.count)|\(cards.first?.href ?? "")|\(cards.last?.href ?? "")"
@@ -50,28 +76,35 @@ enum PartGroups {
         var members: [String: [(card: Card, number: Int, marked: Bool)]] = [:]
         var order: [String] = []      // ordre d'apparition des groupes (clé = source + titre de base normalisé)
         var slot: [String: Int] = [:] // position de la première fiche de chaque groupe
-        var out: [Card?] = []
+        var out: [[Card]] = []
         for c in cards {
-            guard isArabicSource(c.source) else { out.append(c); continue }
+            // Les films ne sont jamais regroupés : une fiche par version (arabe, japonais…)
+            guard isArabicSource(c.source), !isFilmTitle(c.title) else { out.append([c]); continue }
             let sp = split(c.title)
             let base = sp?.base ?? c.title
             let k = c.source.rawValue + "|" + normalize(base).lowercased()
-            if members[k] == nil { order.append(k); slot[k] = out.count; out.append(nil) }
+            if members[k] == nil { order.append(k); slot[k] = out.count; out.append([]) }
             members[k, default: []].append((c, sp?.number ?? 1, sp != nil))
         }
         var newParts: [String: [(label: String, href: String)]] = [:]
         for k in order {
             guard var list = members[k], let pos = slot[k] else { continue }
-            list.sort { $0.number < $1.number }
-            if list.count == 1 { out[pos] = list[0].card; continue }
+            list.sort { ($0.number, $0.marked ? 1 : 0) < ($1.number, $1.marked ? 1 : 0) }
+            // Pas de regroupement sans mention de saison/partie, ni quand plusieurs fiches SANS mention portent le même titre
+            // (doublon du catalogue). Des numéros en double (« الموسم 1 » + fiche sans mention…) ne bloquent plus le regroupement.
+            guard list.count > 1, list.contains(where: { $0.marked }), list.filter({ !$0.marked }).count <= 1 else {
+                out[pos] = list.map { $0.card }
+                continue
+            }
             var head = list[0].card
             head.title = split(head.title)?.base ?? head.title
-            out[pos] = head
-            newParts[head.href] = list.map { (label: "Saison \($0.number)", href: $0.card.href) }
+            out[pos] = [head]
+            newParts[head.href] = labels(list.map { (card: $0.card, number: $0.number) }, base: head.title)
         }
-        parts = newParts
+        // Fusion : un appel sur une partie du catalogue (une rangée de l'accueil) ne doit pas effacer les autres séries
+        parts.merge(newParts) { _, new in new }
         memoKey = key
-        memo = out.compactMap { $0 }
+        memo = out.flatMap { $0 }
         return memo
     }
 }

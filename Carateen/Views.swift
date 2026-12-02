@@ -647,7 +647,9 @@ struct ShowView: View {
             showFetch = eps.isEmpty
             return
         }
-        if !force, !cached.isEmpty, (Cache.episodesAge(card.href) ?? 99) < 6 {
+        // Série regroupée (saisons) mais liste enregistrée d'avant le regroupement : on la relit
+        let staleParts = PartGroups.parts[card.href].map { p in Set(cached.compactMap { $0.part }).count < p.count } ?? false
+        if !force, !staleParts, !cached.isEmpty, (Cache.episodesAge(card.href) ?? 99) < 6 {
             loading = false
             return
         }
