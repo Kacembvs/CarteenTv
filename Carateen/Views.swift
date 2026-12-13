@@ -455,6 +455,9 @@ struct HomeView: View {
                                 Task { await load([s]) }
                             }
                         }
+                        Divider()
+                        Button(AppExit.inLiveContainer ? "Quitter (retour à LiveContainer)" : "Quitter Carateen",
+                               systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { AppExit.quit() }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
@@ -1234,6 +1237,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button(role: .destructive) { AppExit.quit() } label: {
+                        Label(AppExit.inLiveContainer ? "Quitter Carateen (retour à LiveContainer)" : "Quitter Carateen",
+                              systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                } footer: {
+                    if AppExit.inLiveContainer { Text("Ferme Carateen et rouvre la liste des applis de LiveContainer.") }
+                }
                 Section("Thème") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
