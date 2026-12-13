@@ -455,6 +455,9 @@ struct HomeView: View {
                                 Task { await load([s]) }
                             }
                         }
+                        Divider()
+                        Button("Quitter Carateen TV",
+                               systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { AppExit.quit() }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
             }
@@ -1234,6 +1237,11 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button(role: .destructive) { AppExit.quit() } label: {
+                        Label("Quitter Carateen TV", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                }
                 Section("Thème") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
