@@ -456,7 +456,7 @@ struct HomeView: View {
                             }
                         }
                         Divider()
-                        Button(AppExit.inLiveContainer ? "Quitter (retour à LiveContainer)" : "Quitter Carateen",
+                        Button("Quitter Carateen TV",
                                systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { AppExit.quit() }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
@@ -1239,11 +1239,8 @@ struct SettingsView: View {
             Form {
                 Section {
                     Button(role: .destructive) { AppExit.quit() } label: {
-                        Label(AppExit.inLiveContainer ? "Quitter Carateen (retour à LiveContainer)" : "Quitter Carateen",
-                              systemImage: "rectangle.portrait.and.arrow.right")
+                        Label("Quitter Carateen TV", systemImage: "rectangle.portrait.and.arrow.right")
                     }
-                } footer: {
-                    if AppExit.inLiveContainer { Text("Ferme Carateen et rouvre la liste des applis de LiveContainer.") }
                 }
                 Section("Thème") {
                     ScrollView(.horizontal, showsIndicators: false) {
